@@ -13,6 +13,8 @@ SELECT
   s.cv_fold,
   LEAST(f.Exposure, 1.0)            AS exposure_c,
   LEAST(f.ClaimNb, 4)               AS claimnb_c,
+  -- Frequency target (claim definition b): number of claims with a recorded payment, capped at 4.
+  LEAST(COALESCE(p.sev_n, 0), 4)    AS claim_count_c,
   COALESCE(p.sev_n, 0)              AS sev_n,
   COALESCE(p.sev_amount, 0.0)       AS sev_amount,
   (f.ClaimNb <> COALESCE(p.sev_n, 0)) AS is_mismatch,
