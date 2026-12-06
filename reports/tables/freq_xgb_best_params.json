@@ -1,0 +1,13 @@
+{
+  "params": {
+    "max_depth": 6,
+    "eta": 0.05,
+    "min_child_weight": 20,
+    "subsample": 0.8,
+    "colsample_bytree": 0.5,
+    "reg_lambda": 50
+  },
+  "n_rounds": 676,
+  "config_id": 4,
+  "seed": 42
+}
