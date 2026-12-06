@@ -1,0 +1,5 @@
+rule,n_policies_affected,exposure_removed,claims_removed,exposure_total,claims_total
+exposure_cap_1,1224,139.3400000000002,0.0,358499.4454630529,36102.0
+claimnb_cap_4,9,0.0,46.0,358499.4454630529,36102.0
+exclude_mismatch_all,9117,4606.277431693926,9659.0,358499.4454630529,36102.0
+  of which: claims_but_no_sev_rows,9116,4605.457431693926,9657.0,358499.4454630529,36102.0

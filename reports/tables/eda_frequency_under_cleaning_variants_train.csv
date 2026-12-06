@@ -1,0 +1,5 @@
+variant,n_policies,exposure,claims,frequency
+A_raw (no cleaning),542410,286887.302822125,28866.0,0.10061790715742275
+"B_caps_only (Exposure<=1, ClaimNb<=4)",542410,286776.5028221251,28831.0,0.10053473599223925
+C_caps + exclude all mismatch policies,535106,283089.3228221248,21103.0,0.07454537595986893
+"D_caps, claims defined as recorded sev rows (sev_n)",542410,286776.5028221251,21104.0,0.07359040853179623

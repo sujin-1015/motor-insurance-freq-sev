@@ -1,0 +1,4 @@
+exposure_band,policies_with_claims,without_sev,pct_without_sev
+0.25-0.75,11504,2610,22.69
+<0.25,6474,3373,52.1
+>=0.75,16082,3133,19.48
