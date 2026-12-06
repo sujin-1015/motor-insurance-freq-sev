@@ -24,7 +24,8 @@
 | 항목 | 결정 |
 |---|---|
 | 현행 보험료 | **단일 요율 + 민감도**. 위험비례 요율을 가정하면 세그먼트 손해율이 구조적으로 같아지므로 단일 요율이어야 한다는 점을 README에 한 줄 적는다. |
-| 데이터 처리(기본안) | Exposure cap 1, ClaimNb cap 4, ClaimNb와 sev 건수 불일치 계약 제외. **Phase 1 결과를 보여주고 확정**한다. |
+| 데이터 처리(확정, Phase 1 검토 후) | Exposure cap 1, ClaimNb cap 4. **빈도 모델은 전체 계약 사용**(불일치 계약을 제외하지 않음: 제외 시 사고 계약만 빠져 빈도가 편향됨). **심도 모델은 ClaimNb = sev 행 수인 계약만** 사용. sev에만 있는 IDpol 6개는 심도에서도 제외. |
+| 사고 정의(미결) | 빈도를 ClaimNb 전체로 둘지(a), sev 기록이 있는 사고 건수 sev_n으로 둘지(b)는 아직 정하지 않았다. 정하기 전에는 Phase 2를 시작하지 않는다. |
 | 분할 | 무작위 80/20 + train 내부 5-fold CV (seed 42) |
 | 모노토닉 | BonusMalus만 적용. DrivAge는 EDA 후 결정(U자형이면 제약하지 않는다). |
 | GitHub | private으로 시작, 마감 때 공개 여부 결정. 저장소 이름 `motor-insurance-freq-sev` |
