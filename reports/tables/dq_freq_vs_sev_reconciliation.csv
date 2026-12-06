@@ -1,0 +1,6 @@
+status,n_policies,sum_claimnb,sum_sev_rows
+ok_no_claim,643953,0.0,0.0
+ok_claims_match,24943,26443.0,26443.0
+freq_claims_but_no_sev,9116,9657.0,0.0
+sev_only_no_freq_row,6,,195.0
+sev_count_lt_claimnb,1,2.0,1.0

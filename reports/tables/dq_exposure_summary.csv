@@ -1,0 +1,2 @@
+n_policies,min_exposure,max_exposure,total_exposure,n_exposure_le_0,n_exposure_gt_1,excess_exposure_over_1,n_exposure_gt_1_with_claims,p01,p50,p99
+678013,0.00273224043715847,2.01,358499.4454630529,0,1224,139.3400000000002,51,0.00821917808219178,0.49,1.0

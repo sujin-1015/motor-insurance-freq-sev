@@ -1,0 +1,6 @@
+variable,min,p01,median,p99,max
+VehPower,4,4.0,6.0,13.0,15
+VehAge,0,0.0,6.0,21.0,100
+DrivAge,18,20.0,44.0,80.0,100
+BonusMalus,50,50.0,50.0,106.0,230
+Density,1,10.0,393.0,27000.0,27000
