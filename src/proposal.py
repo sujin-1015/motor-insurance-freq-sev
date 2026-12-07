@@ -12,10 +12,9 @@ from src.scenario import BASE, SCENARIOS
 T = config.TABLES_DIR
 OUT = config.ROOT / "reports" / "proposal.md"
 
-# Korean market background: external published figures, not results of this project (checked 2026-12-07).
+# Korean market background: external published figures, not results of this project (checked 2026-12-08).
 SRC_FSS_2025 = "https://eiec.kdi.re.kr/policy/materialView.do?num=278412"
-SRC_FSS_2026H1 = "https://www.fss.or.kr/fss/bbs/B0000188/view.do?nttId=228597&menuNo=200218"
-SRC_NEWS_2026H1 = "https://m.etoday.co.kr/news/view/2625235"  # claim count / incurred loss are not on the FSS page
+SRC_FSS_2026H1 = "https://www.fss.or.kr/fss/bbs/B0000188/view.do?nttId=228597&menuNo=200218"  # incl. attached PDF
 
 
 def pct(x: float, d: int = 1) -> str:
@@ -34,7 +33,7 @@ def background(polite: bool) -> str:
     return f"""- 배경: 국내 자동차보험 시장 통계(잠정치)이며 이 분석의 데이터와는 별개{"입니다" if polite else "다"}. {note}
   - 2025년: 손해율 87.5%, 사업비율 16.2%, 합산비율 103.7%, 보험손익 −7,080억원 ([금융감독원 발표, KDI 게재]({SRC_FSS_2025}))
   - 2026년 상반기: 손해율 84.9%, 사업비율 17.0%, 합산비율 101.9%, 보험손익 −1,848억원 ([금융감독원 보도자료]({SRC_FSS_2026H1}))
-  - 2026년 상반기 사고 건수는 전년 동기보다 4.5% 줄었고 발생손해액은 2.8% 늘었{"습니다" if polite else "다"} ([이투데이, 금융감독원 발표 인용]({SRC_NEWS_2026H1})). {motive}"""
+  - 2026년 상반기 사고 건수는 전년 동기보다 4.5% 줄었고 발생손해액은 2.8% 늘었{"습니다" if polite else "다"}. 금융감독원은 치료비 등 인적 보상과 정비공임 등 물적 보상이 모두 늘었다고 설명{"합니다" if polite else "한다"} ([같은 보도자료의 첨부 PDF]({SRC_FSS_2026H1})). {motive}"""
 
 
 def reflection_stats() -> dict:
