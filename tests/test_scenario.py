@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from src import config
-from src.scenario import BASE, SCENARIOS, evaluate, p0_from, run_all, simulate
+from src.scenario import BASE, SCENARIOS, evaluate, p0_from, premium_rates, run_all, simulate
 
 SEG = np.array([[800.0, 96_000.0, 100_000.0], [100.0, 25_000.0, 20_000.0], [50.0, 17_500.0, 17_000.0],
                 [20.0, 8_800.0, 7_500.0], [30.0, 22_400.0, 22_000.0]])  # exposure, expected loss, actual loss
@@ -58,6 +58,27 @@ def test_loss_ratio_moves_the_right_way_when_removing_unprofitable_band():
     assert res["U5"]["d_loss_ratio_pp"] < res["U3"]["d_loss_ratio_pp"] < 0
     assert res["U10"]["retained_exposure_pct"] < res["U5"]["retained_exposure_pct"] < res["U3"]["retained_exposure_pct"]
     assert set(res) == {"BASE", *SCENARIOS}
+
+
+def test_premium_rates_keep_total_and_reduce_to_flat_or_proportional():
+    total = SEG[:, 1].sum() / BASE["lr0"]
+    for k in (0.0, 0.5, 1.0):
+        rates = premium_rates(SEG, BASE["lr0"], k)
+        assert (rates * SEG[:, 0]).sum() == pytest.approx(total)
+    assert premium_rates(SEG, BASE["lr0"], 0.0) == pytest.approx(np.full(5, p0_from(SEG, BASE["lr0"])))
+    band_lr = SEG[:, 1] / (premium_rates(SEG, BASE["lr0"], 1.0) * SEG[:, 0])
+    assert band_lr == pytest.approx(np.full(5, BASE["lr0"]))
+
+
+def test_declining_does_not_change_loss_ratio_under_risk_proportional_rates():
+    """With k = 1 every band has the same loss ratio, so removing a band cannot improve it."""
+    rates = premium_rates(SEG, BASE["lr0"], 1.0)
+    r = evaluate(SEG, {3: "decline", 4: "decline"}, rates, BASE, "expected")
+    assert r["d_loss_ratio_pp"] == pytest.approx(0.0, abs=1e-9)
+    # profit moves only because a book with combined ratio above / below 100% shrinks
+    profitable = {**BASE, "lr0": 0.75}
+    assert r["d_profit"] > 0
+    assert evaluate(SEG, {4: "decline"}, premium_rates(SEG, 0.75, 1.0), profitable, "expected")["d_profit"] < 0
 
 
 def test_regression_against_committed_phase5_tables():

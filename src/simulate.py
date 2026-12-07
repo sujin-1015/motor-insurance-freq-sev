@@ -24,9 +24,12 @@ from src import config, features
 from src.eda_plots import BLUE, GRAY, INK, MUTED
 from src.monotone import MONO_PRED_PATH
 from src.premium import PREMIUM_PATH
-from src.scenario import BAND_LABELS, BASE, SCENARIOS, SENS, SENS_LABEL, deltas, p0_from, run_all, simulate
+from src.scenario import BAND_LABELS, BASE, K_GRID, SCENARIOS, SENS, SENS_LABEL, deltas, p0_from, premium_rates, run_all, simulate
 
 ORANGE = "#d9822b"
+GREEN = "#1b8a6b"
+REFLECT_LR0 = [0.75, 0.85]
+REFLECT_EPS = [0.5, 1.0, 2.0, 4.0]
 T, F = config.TABLES_DIR, config.FIGURES_DIR
 B = 1000
 CUT_PCT = [0.80, 0.90, 0.95, 0.97]
@@ -66,7 +69,7 @@ def main() -> None:
     cutinfo = ", ".join(f"{int(p*100)}%={c:.1f}" for p, c in zip(CUT_PCT, cuts))
     pd.DataFrame([
         ["A1", "분석 대상", "test 분할 계약 전체(1년 정태 비교)", "-", "데이터", "모델 예측은 test만 사용. 동태(재계약·누적효과) 미반영"],
-        ["A2", "현행 요율", "단일 요율 P0 = 포트폴리오 예상 손해액 ÷ 현행 손해율 가정 ÷ 노출", "-", "가정", "위험비례 요율을 가정하면 세그먼트 손해율이 구조적으로 같아지므로 단일 요율을 둠"],
+        ["A2", "현행 요율", "단일 요율 P0 = 포트폴리오 예상 손해액 ÷ 현행 손해율 가정 ÷ 노출", "k 0~1 (A14)", "가정", "위험비례 요율을 가정하면 세그먼트 손해율이 구조적으로 같아지므로 단일 요율을 둠"],
         ["A3", "현행 손해율 가정 (LR0)", f"{BASE['lr0']:.0%}", "75%~90%", "임의 가정(예시)", "이 데이터에는 보험료가 없어 관측 불가. 문서의 모든 손해율은 가정 기반"],
         ["A4", "사업비율", f"보험료의 {BASE['expense']:.0%}", "15%~25%", "임의 가정(예시)", "사업비는 데이터에 없음. 보험료에 비례하는 변동비로만 가정(고정비 제외)"],
         ["A5", "가격 탄력성 ε", f"이탈 노출 비율 = min(1, ε × 인상률), ε = {BASE['eps']}", "0.5~2.0", "임의 가정(예시)", "인상률 10%이면 해당 세그먼트 노출 10% 이탈(ε=1). 실제 탄력성은 데이터로 알 수 없음"],
@@ -78,6 +81,7 @@ def main() -> None:
         ["A11", "제외 항목", "재보험, 투자수익, 위험 마진, 고정 사업비, 담보 구분", "-", "데이터 한계", "손익은 단순화된 값이며 실제 손익이 아님"],
         ["A12", "실제 손해액 재검증", "test 실제 손해액(원본 금액)으로 같은 시나리오를 계산, 계약 단위 부트스트랩 B=1000(seed 42)", "-", "데이터", "예측 순위가 실제로도 고위험 구간을 가려내는지 확인. 보험료 P0는 모델 예상 기준으로 고정"],
         ["A13", "통화·단위", "금액 단위는 데이터 출처 문서 확인 필요", "-", "데이터 한계", "절대 금액은 '데이터 통화 단위'이며 손익은 기준 보험료 대비 %로도 표기"],
+        ["A14", "현행 요율의 위험 반영 정도 k", "0 (단일 요율)", "0~1", "임의 가정(예시)", "현행 보험료 ∝ (구간 평균 예상 손해액)^k, 총보험료는 동일. 1이면 구간별 손해율이 같음. 실제 값은 데이터로 알 수 없고, 효과 크기와 시나리오 순위를 좌우함"],
     ], columns=["id", "가정", "기본값", "민감도 범위", "근거", "비고"]).to_csv(T / "p5_assumptions.csv", index=False, encoding="utf-8")
 
     # ---------------- segments (test)
@@ -165,6 +169,21 @@ def main() -> None:
     grid = pd.DataFrame(grid_rows)
     grid.to_csv(T / "p5_grid_rate_elasticity.csv", index=False)
 
+    # ---------------- how far the current rate already reflects risk (k) x loss ratio x elasticity
+    krows = []
+    for lr0 in REFLECT_LR0:
+        for k in K_GRID:
+            rates = premium_rates(seg0, lr0, k)
+            for eps in REFLECT_EPS:
+                for basis in ("expected", "realized"):
+                    res = run_all(seg0, rates, {**BASE, "lr0": lr0, "eps": eps}, basis)
+                    for sid in SCENARIOS:
+                        krows.append({"scenario": sid, "lr0": lr0, "k": k, "eps": eps, "basis": basis,
+                                      "d_loss_ratio_pp": res[sid]["d_loss_ratio_pp"],
+                                      "d_profit_pct_of_base_premium": res[sid]["d_profit_pct_of_base_premium"]})
+    reflect = pd.DataFrame(krows)
+    reflect.to_csv(T / "p5_rate_reflection.csv", index=False)
+
     # ---------------- who is affected (composition of the top-10% band) -- ties to the fairness check
     pol = features.load_policies()[["IDpol", "DrivAge", "Density", "Region"]]
     t2 = te.merge(pol, on="IDpol", how="left")
@@ -179,6 +198,7 @@ def main() -> None:
     _fig_segments(segdf)
     _fig_scenarios(sc)
     _fig_grid(grid)
+    _fig_rate_reflection(reflect)
     if rec:
         _fig_tornado(sens, rec)
     print("cutoffs", dict(zip(CUT_PCT, np.round(cuts, 2))), "P0 (loss cost basis)", round(p0_base, 2))
@@ -261,6 +281,32 @@ def _fig_grid(g: pd.DataFrame) -> None:
     fig.colorbar(im, ax=ax, shrink=0.8)
     fig.tight_layout()
     fig.savefig(F / "p5_grid.png", bbox_inches="tight")
+    plt.close(fig)
+
+
+def _fig_rate_reflection(r: pd.DataFrame) -> None:
+    """Profit change vs how far the current rate already reflects risk (expected basis, base elasticity)."""
+    series = [("C2", "거절+인상 (C2)", BLUE, "o"), ("U5", "상위 5% 거절 (U5)", GREEN, "s"), ("R10_20", "상위 10% +20% (R10_20)", ORANGE, "^")]
+    d = r[(r.basis == "expected") & (r.eps == BASE["eps"])]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
+    for ax, lr0 in zip(axes, sorted(REFLECT_LR0, reverse=True)):
+        ax.axhline(0, color=MUTED, lw=0.8, ls=(0, (4, 3)))
+        for sid, label, color, marker in series:
+            line = d[(d.scenario == sid) & (d.lr0 == lr0)].sort_values("k")
+            ax.plot(line.k, line.d_profit_pct_of_base_premium, color=color, lw=2, marker=marker, ms=7, mec="white", mew=1, label=label)
+            last = line.iloc[-1]
+            ax.annotate(f"{last.d_profit_pct_of_base_premium:+.1f}", (last.k, last.d_profit_pct_of_base_premium), xytext=(7, 0),
+                        textcoords="offset points", va="center", fontsize=8, color=INK)
+        ax.set_title(f"현행 합산비율 {lr0 + BASE['expense']:.0%} 가정")
+        ax.set_xlabel("현행 요율의 위험 반영 정도 k (0 = 단일 요율, 1 = 위험비례)")
+        ax.set_xticks(K_GRID)
+        ax.set_xlim(-0.04, 1.14)
+        ax.grid(axis="x", visible=False)
+    axes[0].set_ylabel("손익 변화 (현행 보험료 대비 %)")
+    axes[0].legend(frameon=False, fontsize=8, loc="upper right")
+    fig.suptitle("현행 요율이 위험을 이미 반영할수록 거절 효과는 사라진다 (가정 기반, ε=1)", x=0.01, ha="left", fontsize=11, fontweight="bold", color=INK)
+    fig.tight_layout()
+    fig.savefig(F / "p5_rate_reflection.png", bbox_inches="tight")
     plt.close(fig)
 
 
