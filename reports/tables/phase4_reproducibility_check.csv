@@ -1,0 +1,5 @@
+check,max_rel_diff
+freq_glm_vs_phase2,0.0
+freq_xgb_vs_phase2,0.0
+sev_glm_vs_phase3,0.0
+sev_xgb_vs_phase3,0.0

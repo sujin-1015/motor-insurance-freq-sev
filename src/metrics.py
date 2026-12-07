@@ -32,6 +32,15 @@ def gamma_deviance(y, mu, weight=None) -> float:
     return float((terms if weight is None else terms * np.asarray(weight)).sum())
 
 
+def tweedie_deviance_terms(y: np.ndarray, mu: np.ndarray, power: float = 1.5) -> np.ndarray:
+    """Unit Tweedie deviance for 1 < power < 2 (compound Poisson-Gamma); y >= 0, mu > 0."""
+    y = np.asarray(y, dtype=float)
+    mu = np.asarray(mu, dtype=float)
+    p = power
+    return 2.0 * (np.power(y, 2 - p) / ((1 - p) * (2 - p)) - y * np.power(mu, 1 - p) / (1 - p)
+                  + np.power(mu, 2 - p) / (2 - p))
+
+
 def equal_exposure_bins(exposure: np.ndarray, score: np.ndarray, n_bins: int) -> np.ndarray:
     """Bin index 0..n_bins-1 by ascending score so every bin holds ~the same total exposure."""
     order = np.argsort(score, kind="mergesort")

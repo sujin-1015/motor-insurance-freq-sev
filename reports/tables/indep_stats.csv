@@ -1,0 +1,4 @@
+statistic,value,p_value
+"spearman(claims per policy, avg capped claim) [train sev pop]",0.03507298280484099,7.25786195380445e-07
+"spearman(claims per policy, avg raw claim) [train sev pop]",0.03512802994055267,6.972998426147382e-07
+"spearman(predicted freq rate, predicted severity) [test, all policies]",0.3433220580572091,0.0

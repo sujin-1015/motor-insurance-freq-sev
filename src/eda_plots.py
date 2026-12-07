@@ -23,7 +23,7 @@ INK = "#2b2f36"
 MUTED = "#6b7280"
 
 plt.rcParams.update({
-    "font.family": "Malgun Gothic", "axes.unicode_minus": False,
+    "font.family": ["Malgun Gothic", "DejaVu Sans"], "axes.unicode_minus": False,
     "axes.edgecolor": GRAY, "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
     "axes.spines.top": False, "axes.spines.right": False, "axes.titlecolor": INK,
     "axes.titlesize": 10, "axes.titleweight": "bold", "axes.titlelocation": "left",
