@@ -1,0 +1,65 @@
+{
+  "variants": {
+    "none": {
+      "params": {
+        "max_depth": 3,
+        "eta": 0.02,
+        "min_child_weight": 10,
+        "subsample": 1.0,
+        "colsample_bytree": 0.8,
+        "reg_lambda": 100
+      },
+      "n_rounds": 148,
+      "config_id": 8
+    },
+    "cap_p99": {
+      "params": {
+        "max_depth": 3,
+        "eta": 0.05,
+        "min_child_weight": 300,
+        "subsample": 0.7,
+        "colsample_bytree": 0.8,
+        "reg_lambda": 10
+      },
+      "n_rounds": 62,
+      "config_id": 9
+    },
+    "cap_p995": {
+      "params": {
+        "max_depth": 3,
+        "eta": 0.05,
+        "min_child_weight": 300,
+        "subsample": 0.7,
+        "colsample_bytree": 0.8,
+        "reg_lambda": 10
+      },
+      "n_rounds": 44,
+      "config_id": 9
+    },
+    "cap_p999": {
+      "params": {
+        "max_depth": 2,
+        "eta": 0.05,
+        "min_child_weight": 30,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "reg_lambda": 10
+      },
+      "n_rounds": 48,
+      "config_id": 0
+    },
+    "excl_p999": {
+      "params": {
+        "max_depth": 4,
+        "eta": 0.05,
+        "min_child_weight": 30,
+        "subsample": 1.0,
+        "colsample_bytree": 0.8,
+        "reg_lambda": 10
+      },
+      "n_rounds": 21,
+      "config_id": 5
+    }
+  },
+  "seed": 42
+}

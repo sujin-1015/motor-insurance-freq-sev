@@ -66,13 +66,14 @@ def fit_glm_design(train: pd.DataFrame) -> dict:
     return spec
 
 
-def glm_matrix(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
+def glm_matrix(df: pd.DataFrame, spec: dict, unseen_policy: str = "raise") -> pd.DataFrame:
+    """unseen_policy='ref': a level absent from the fitting data gets all dummies 0 (= reference level)."""
     binned = glm_binned(df)
     parts = [pd.Series(1.0, index=df.index, name="const")]
     for col in binned.columns:
         levels = [lv for lv in spec[col]["levels"] if lv != spec[col]["ref"]]
         unseen = set(binned[col].unique()) - set(spec[col]["levels"])
-        if unseen:
+        if unseen and unseen_policy == "raise":
             raise ValueError(f"{col}: levels not seen in train: {sorted(unseen)}")
         for lv in levels:
             parts.append((binned[col] == lv).astype(float).rename(f"{col}[{lv}]"))
@@ -80,15 +81,17 @@ def glm_matrix(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
     return pd.concat(parts, axis=1)
 
 
-def xgb_frame(df: pd.DataFrame, categories: dict[str, list[str]] | None = None) -> tuple[pd.DataFrame, dict]:
-    """Raw features for XGBoost. `categories` (from train) fixes the category order for any split."""
+def xgb_frame(df: pd.DataFrame, categories: dict[str, list[str]] | None = None,
+              unseen_policy: str = "raise") -> tuple[pd.DataFrame, dict]:
+    """Raw features for XGBoost. `categories` (from train) fixes the category order for any split.
+    unseen_policy='nan': a level absent from the fitting data becomes missing (NaN)."""
     X = df[["VehPower", "VehAge", "DrivAge", "BonusMalus", "Density"]].astype(float).copy()
     X["Area"] = df["Area"].map({k: i + 1 for i, k in enumerate("ABCDEF")}).astype(float)
     if categories is None:
         categories = {c: sorted(df[c].astype(str).unique()) for c in ["VehBrand", "VehGas", "Region"]}
     for c, cats in categories.items():
         unseen = set(df[c].astype(str).unique()) - set(cats)
-        if unseen:
+        if unseen and unseen_policy == "raise":
             raise ValueError(f"{c}: levels not seen in train: {sorted(unseen)}")
         X[c] = pd.Categorical(df[c].astype(str), categories=cats)
     return X, categories
