@@ -27,6 +27,7 @@
 | 데이터 처리(확정, Phase 1 검토 후) | Exposure cap 1, ClaimNb cap 4. **빈도 모델은 전체 계약 사용**(불일치 계약을 제외하지 않음: 제외 시 사고 계약만 빠져 빈도가 편향됨). **심도 모델은 ClaimNb = sev 행 수인 계약만** 사용. sev에만 있는 IDpol 6개는 심도에서도 제외. |
 | 사고 정의(확정 b) | **사고 = sev에 지급 기록이 있는 사고.** 빈도 타깃은 `LEAST(sev_n, 4)`(뷰 `policy_clean.claim_count_c`), 심도 타깃은 건당 ClaimAmount. 빈도와 심도의 정의가 일치하므로 순보험료는 "지급 기록이 있는 사고 기준"이다. sev 기록이 없는 사고(ClaimNb>0인데 sev 없음, 9,116개 계약)는 모델의 사고로 세지 않으며, 이 점을 README 한계에 쓴다. ClaimNb는 모델 타깃에 쓰지 않는다(점검용). |
 | 심도 설정(확정, Phase 3 검토 후) | **학습 타깃은 train p99.5 cap + 꼬리 보정 계수**(train에서 `Σ원본 사고금액 / Σ예측`으로 산출, `reports/tables/sev_model_comparison.csv`의 `tail_scale` 열). 순보험료(Phase 4)에는 보정 후 심도를 쓴다. 기준 모델(Gamma GLM)과 XGBoost를 모두 유지하며 같은 평가 지표·같은 분할로 비교한다. 예측값은 `data/processed/sev_predictions.parquet`의 `mu_*_cap_p995` 열. |
+| 순보험료 모델(확정, Phase 4 검토 후) | **Phase 5 시뮬레이션은 XGBoost BonusMalus 단조 모델**을 쓴다: 빈도 = `mu_freq_mono_bm`(`data/processed/monotone_predictions.parquet`) × 심도 = `sev_xgb_scaled`(cap p99.5 + 꼬리 보정, `premium_predictions.parquet`). 이유: BonusMalus 효과를 업무적으로 설명할 수 있고 정확도 손실이 작다(빈도 Gini −0.013, 순보험료 Gini −0.018, 신뢰구간은 `reports/tables/bootstrap_ci.csv`). GLM×GLM과 제약 없는 XGBoost는 벤치마크로 유지한다. DrivAge 단조 제약은 채택하지 않는다. |
 | 분할 | 무작위 80/20 + train 내부 5-fold CV (seed 42) |
 | 모노토닉 | BonusMalus만 적용. DrivAge는 EDA 후 결정(U자형이면 제약하지 않는다). |
 | GitHub | private으로 시작, 마감 때 공개 여부 결정. 저장소 이름 `motor-insurance-freq-sev` |
