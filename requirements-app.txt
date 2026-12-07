@@ -1,0 +1,5 @@
+# Minimal pinned set for the Streamlit app / Docker image (the app reads committed reports/ files only).
+numpy==2.4.6
+pandas==3.1.2
+altair==6.3.0
+streamlit==1.68.0

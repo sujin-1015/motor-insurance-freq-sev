@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      # data/raw and data/processed are not in git: tests that need the DuckDB database are skipped here.
+      - run: pytest -q -rs
+      # The documents must match the committed result tables (no hand-typed numbers).
+      - name: Documents are up to date
+        run: |
+          python -m src.proposal
+          python -m src.docs
+          git diff --exit-code -- README.md reports/proposal.md reports/model_card.md
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t motor-insurance-freq-sev .
+      - name: Container serves the app
+        run: |
+          docker run -d --name app -p 8501:8501 motor-insurance-freq-sev
+          for i in $(seq 1 30); do curl -fs http://localhost:8501/_stcore/health && exit 0; sleep 2; done
+          docker logs app
+          exit 1

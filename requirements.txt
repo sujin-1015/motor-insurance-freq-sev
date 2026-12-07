@@ -1,14 +1,15 @@
-# Python 3.11. Phase 6에서 정확한 버전으로 고정한다.
-numpy>=1.26
-pandas>=2.1
-pyarrow>=15
-scipy>=1.11
-duckdb>=1.0
-scikit-learn>=1.4
-statsmodels>=0.14
-xgboost>=2.0
-shap>=0.45
-matplotlib>=3.8
-streamlit>=1.35
-pytest>=8.0
-ipykernel>=6.29
+# Python 3.11. Versions pinned to the environment the results were produced in (Phase 6).
+numpy==2.4.6
+pandas==3.1.2
+pyarrow==26.0.1
+scipy==1.17.1
+duckdb==2.0.1
+scikit-learn==1.9.1
+statsmodels==0.15.0
+xgboost==3.2.0
+shap==0.51.0
+matplotlib==3.11.2
+altair==6.3.0
+streamlit==1.68.0
+pytest==9.2.0
+ipykernel==7.4.0
