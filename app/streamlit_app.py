@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from src.scenario import BAND_LABELS, BASE, SCENARIOS, evaluate, p0_from
+from src.scenario import BAND_LABELS, BASE, SCENARIOS, evaluate, premium_rates
 
 T = ROOT / "reports" / "tables"
 F = ROOT / "reports" / "figures"
@@ -46,7 +46,8 @@ st.warning(
 
 seg = table("p5_segments_test.csv")
 scen = table("p5_scenarios_base.csv").set_index("scenario")
-rec_id = scen.index[scen["recommended"]][0]
+rec_id = scen.index[scen["recommended"]][0]  # picked by the selection rule under a single flat rate (conditional)
+RATE_ONLY = "R10_20"  # proposed first: stays positive however far the current rate already reflects risk (eps <= 2)
 
 tab_over, tab_seg, tab_model, tab_shap, tab_sim, tab_assume = st.tabs(
     ["개요", "세그먼트별 손해액", "모델 비교", "SHAP 요약", "시나리오 시뮬레이션", "가정·한계"])
@@ -165,7 +166,8 @@ with tab_shap:
 # ------------------------------------------------------------------ simulation
 with tab_sim:
     st.subheader("시나리오 시뮬레이션 (가정 기반)")
-    st.caption("test 구간별 노출·예상 손해액·실제 손해액에 조치를 적용합니다. 단일 요율 P0 = 포트폴리오 예상 손해액 ÷ 현행 손해율 가정 ÷ 노출.")
+    st.caption("test 구간별 노출·예상 손해액·실제 손해액에 조치를 적용합니다. 총보험료 = 포트폴리오 예상 손해액 ÷ 현행 손해율 가정. "
+               "k=0이면 단일 요율, k가 커질수록 현행 보험료가 위험을 이미 반영합니다.")
     arr = np.column_stack([seg.exposure, seg.expected_loss_cost * seg.exposure, seg.actual_loss_cost * seg.exposure])
 
     def apply_preset() -> None:
@@ -177,12 +179,13 @@ with tab_sim:
             st.session_state[f"rate{b}"] = 0 if a == "decline" else int(round(float(a) * 100))
 
     if "preset" not in st.session_state:
-        st.session_state["preset"] = rec_id
+        st.session_state["preset"] = RATE_ONLY
         apply_preset()
     left, right = st.columns([1, 1.25])
     with left:
         st.selectbox("프리셋", ["직접 설정", *SCENARIOS], key="preset", on_change=apply_preset,
-                     format_func=lambda s: s if s == "직접 설정" else f"{s}: {SCENARIOS[s][0]}" + (" (제안)" if s == rec_id else ""))
+                     format_func=lambda s: s if s == "직접 설정" else f"{s}: {SCENARIOS[s][0]}"
+                     + {RATE_ONLY: " (우선 제안)", rec_id: " (단일 요율일 때만)"}.get(s, ""))
         st.markdown("**구간별 조치**")
         actions: dict = {}
         for b in range(5):
@@ -195,13 +198,14 @@ with tab_sim:
             elif rate > 0:
                 actions[b] = rate / 100
         st.markdown("**가정**")
+        k = st.slider("현행 요율의 위험 반영 정도 k (0 = 단일 요율, 1 = 위험비례)", 0.0, 1.0, 0.0, 0.05, key="k")
         lr0 = st.slider("현행 손해율 가정", 0.70, 0.95, BASE["lr0"], 0.01, format="%.2f")
         expense = st.slider("사업비율 (보험료 대비)", 0.10, 0.30, BASE["expense"], 0.01, format="%.2f")
         eps = st.slider("가격 탄력성 ε (이탈 비율 = ε × 인상률)", 0.0, 3.0, BASE["eps"], 0.1)
         theta = st.slider("이탈 계약의 상대 위험 θ (1 = 평균과 동일)", 0.7, 1.0, BASE["theta"], 0.05)
         m = st.slider("손해액 수준 배수 m (예상 기준에만 적용)", 0.8, 1.2, BASE["m"], 0.05)
     params = {"lr0": lr0, "expense": expense, "eps": eps, "theta": theta, "m": m}
-    p0 = p0_from(arr, lr0)
+    p0 = premium_rates(arr, lr0, k)
     ex = evaluate(arr, actions, p0, params, "expected")
     rl = evaluate(arr, actions, p0, params, "realized")
     with right:
@@ -217,7 +221,7 @@ with tab_sim:
             "손익 변화(현행 보험료 대비 %)": [round(ex["d_profit_pct_of_base_premium"], 2), round(rl["d_profit_pct_of_base_premium"], 2)]}),
             hide_index=True, width="stretch")
         sid = st.session_state["preset"]
-        same_params = all(abs(params[k] - BASE[k]) < 1e-9 for k in BASE)
+        same_params = k == 0 and all(abs(params[name] - BASE[name]) < 1e-9 for name in BASE)
         is_base = same_params and sid in SCENARIOS and actions == SCENARIOS[sid][1]
         if is_base:
             s = scen.loc[sid]
@@ -226,12 +230,14 @@ with tab_sim:
         else:
             st.info("가정이나 조치를 바꾸면 부트스트랩 구간은 다시 계산하지 않습니다(기본 가정 프리셋에서만 표시).")
         mg = pd.DataFrame({"구간": seg.label, "노출당 예상 손해액": seg.expected_loss_cost.round(0),
-                           "단일요율 보험료−사업비": round(p0 * (1 - expense), 0),
+                           "현행 보험료−사업비": (p0 * (1 - expense)).round(0),
                            "조치": [("거절" if actions.get(b) == "decline" else (f"+{actions[b] * 100:.0f}%" if b in actions else "-")) for b in range(5)]})
-        mg["노출당 마진(예상 기준)"] = (mg["단일요율 보험료−사업비"] - mg["노출당 예상 손해액"]).round(0)
+        mg["노출당 마진(예상 기준)"] = (mg["현행 보험료−사업비"] - mg["노출당 예상 손해액"]).round(0)
         st.dataframe(mg, hide_index=True, width="stretch")
-        st.caption("단일 요율에서는 고위험 구간이 적자라서 이탈이 늘수록 손익이 좋아집니다. 이 결과는 '현행 요율이 위험을 반영하지 않는다'는 가정에 크게 의존합니다.")
-    st.image(str(F / "p5_grid.png"), caption="상위 10% 요율 인상률 × 탄력성: 손익 변화(가정 기반)", width=520)
+        st.caption("k=0에서는 고위험 구간이 적자라 거절·이탈이 늘수록 손익이 좋아집니다. k를 올려 보면 거절 효과가 사라집니다. "
+                   "실제 k는 이 데이터로 알 수 없습니다.")
+    st.image(str(F / "p5_rate_reflection.png"), caption="현행 요율의 위험 반영 정도에 따른 손익 변화 (가정 기반)")
+    st.image(str(F / "p5_grid.png"), caption="상위 10% 요율 인상률 × 탄력성: 손익 변화(k=0, 가정 기반)", width=520)
 
 # ------------------------------------------------------------------ assumptions
 with tab_assume:
@@ -247,6 +253,9 @@ with tab_assume:
 """)
     st.subheader("한계")
     st.markdown("""
+- 심도 극단값 처리는 test 성적을 함께 본 뒤 확정해, test가 완전히 독립적인 평가는 아닙니다(`reports/model_card.md` 3절).
+- 시뮬레이션 효과의 크기와 시나리오 순위는 현행 요율이 위험을 얼마나 반영하는지(k)에 좌우됩니다.
+- 부트스트랩 구간은 test 표본 변동만 담습니다. 모델 학습과 가정의 불확실성은 포함하지 않습니다.
 - 사고는 "지급 기록이 있는 사고"로 정의했습니다. 빈도·심도 독립(곱셈 구조)은 가정입니다.
 - 연령 등 속성으로 구간을 나누면 공정성·규제 검토가 필요합니다(`reports/tables/fairness_notes.md`).
 - BonusMalus는 과거 사고 이력이 반영된 값이라 신계약 시점 사용 가능 여부를 확인해야 합니다.

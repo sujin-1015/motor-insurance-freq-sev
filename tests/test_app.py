@@ -23,14 +23,25 @@ def test_app_renders_without_exceptions():
     assert any("가정 기반" in w.value for w in at.warning)
 
 
-def test_default_scenario_is_the_recommended_one_and_matches_committed_table():
+def test_default_scenario_is_rate_only_and_matches_committed_table():
     at = _run()
     sc = pd.read_csv(config.TABLES_DIR / "p5_scenarios_base.csv").set_index("scenario")
-    rec = sc.index[sc["recommended"]][0]
-    assert at.session_state["preset"] == rec
+    assert at.session_state["preset"] == "R10_20"
     metrics = {m.label: m.value for m in at.metric}
-    assert metrics["손익 변화 (예상 기준)"] == f"{sc.loc[rec, 'exp_d_profit_pct_of_base_premium']:+.1f}%"
+    assert metrics["손익 변화 (예상 기준)"] == f"{sc.loc['R10_20', 'exp_d_profit_pct_of_base_premium']:+.1f}%"
     assert any("부트스트랩" in s.value for s in at.success)
+
+
+def test_rate_reflection_slider_reproduces_committed_value():
+    at = _run()
+    at.selectbox(key="preset").select("C2").run()
+    at.slider(key="k").set_value(1.0).run()
+    assert not at.exception
+    r = pd.read_csv(config.TABLES_DIR / "p5_rate_reflection.csv")
+    row = r[(r.scenario == "C2") & (r.lr0 == 0.85) & (r.k == 1.0) & (r.eps == 1.0) & (r.basis == "expected")].iloc[0]
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["손익 변화 (예상 기준)"] == f"{row.d_profit_pct_of_base_premium:+.1f}%"
+    assert not at.success, "bootstrap interval only applies to k = 0"
 
 
 def test_changing_preset_updates_sliders_and_results():
