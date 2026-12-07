@@ -28,6 +28,8 @@
 | 사고 정의(확정 b) | **사고 = sev에 지급 기록이 있는 사고.** 빈도 타깃은 `LEAST(sev_n, 4)`(뷰 `policy_clean.claim_count_c`), 심도 타깃은 건당 ClaimAmount. 빈도와 심도의 정의가 일치하므로 순보험료는 "지급 기록이 있는 사고 기준"이다. sev 기록이 없는 사고(ClaimNb>0인데 sev 없음, 9,116개 계약)는 모델의 사고로 세지 않으며, 이 점을 README 한계에 쓴다. ClaimNb는 모델 타깃에 쓰지 않는다(점검용). |
 | 심도 설정(확정, Phase 3 검토 후) | **학습 타깃은 train p99.5 cap + 꼬리 보정 계수**(train에서 `Σ원본 사고금액 / Σ예측`으로 산출, `reports/tables/sev_model_comparison.csv`의 `tail_scale` 열). 순보험료(Phase 4)에는 보정 후 심도를 쓴다. 기준 모델(Gamma GLM)과 XGBoost를 모두 유지하며 같은 평가 지표·같은 분할로 비교한다. 예측값은 `data/processed/sev_predictions.parquet`의 `mu_*_cap_p995` 열. |
 | 순보험료 모델(확정, Phase 4 검토 후) | **Phase 5 시뮬레이션은 XGBoost BonusMalus 단조 모델**을 쓴다: 빈도 = `mu_freq_mono_bm`(`data/processed/monotone_predictions.parquet`) × 심도 = `sev_xgb_scaled`(cap p99.5 + 꼬리 보정, `premium_predictions.parquet`). 이유: BonusMalus 효과를 업무적으로 설명할 수 있고 정확도 손실이 작다(빈도 Gini −0.013, 순보험료 Gini −0.018, 신뢰구간은 `reports/tables/bootstrap_ci.csv`). GLM×GLM과 제약 없는 XGBoost는 벤치마크로 유지한다. DrivAge 단조 제약은 채택하지 않는다. |
+| 시뮬레이션 제안(근거 점검 후 수정) | **우선 제안은 요율만 조정(R10_20)**, 거절+인상(C2)은 현행 요율이 단일 요율에 가까울 때만. 현행 요율의 위험 반영 정도 k를 민감도에 반드시 포함한다(`reports/tables/p5_rate_reflection.csv`). |
+| 알려진 약점 | 심도 cap p99.5는 test 성적을 본 뒤 확정했고, train CV 원본 금액 기준으로는 cap 없음이 낫다. 문서에 "test는 최종 평가에만 사용"이라고 쓰지 않는다. |
 | 분할 | 무작위 80/20 + train 내부 5-fold CV (seed 42) |
 | 모노토닉 | BonusMalus만 적용. DrivAge는 EDA 후 결정(U자형이면 제약하지 않는다). |
 | GitHub | private으로 시작, 마감 때 공개 여부 결정. 저장소 이름 `motor-insurance-freq-sev` |

@@ -11,6 +11,7 @@ import json
 import pandas as pd
 
 from src import config
+from src.proposal import reflection_stats, reflection_table
 from src.scenario import BASE, SCENARIOS
 
 T = config.TABLES_DIR
@@ -25,6 +26,17 @@ def sgn(x: float, d: int = 1) -> str:
     return f"{x:+.{d}f}"
 
 
+def selection_caveat(r: "R") -> str:
+    """How the test split was involved in model choices, with the train-CV numbers behind each choice."""
+    cv = r.sv_cv
+    return (f"모델 선택은 test와 완전히 분리되지 않았다. 심도 극단값 처리(상위 0.5% 절단)는 5가지 방식의 test 성적을 함께 본 상태에서 확정했다. "
+            f"train CV에서 이 방식이 앞서는 것은 같은 금액으로 절단해 평가할 때뿐이고(XGBoost deviance {cv.loc[('cap_p995', 'xgboost_gamma'), 'dev_cap_p995']:.3f}, 절단 없음 {cv.loc[('none', 'xgboost_gamma'), 'dev_cap_p995']:.3f}), "
+            f"원본 금액(꼬리 보정 후)으로는 절단하지 않는 편이 낫다(XGBoost {cv.loc[('none', 'xgboost_gamma'), 'dev_raw_tail_scaled']:.3f} 대 {cv.loc[('cap_p995', 'xgboost_gamma'), 'dev_raw_tail_scaled']:.3f}, "
+            f"Gamma GLM {cv.loc[('none', 'gamma_glm'), 'dev_raw_tail_scaled']:.3f} 대 {cv.loc[('cap_p995', 'gamma_glm'), 'dev_raw_tail_scaled']:.3f}). "
+            f"BonusMalus 단조 제약의 채택 근거도 test 수치로 정리했으나 train CV에서도 같은 방향이다(빈도 Gini {r.mono_cv.loc['unconstrained', 'gini']:.3f} → {r.mono_cv.loc['mono_bm', 'gini']:.3f}). "
+            f"따라서 test 성능은 완전히 독립적인 최종 평가가 아니다.")
+
+
 class R:
     """Lookups into the result tables."""
 
@@ -35,6 +47,10 @@ class R:
         self.mono = mono[mono.dataset == "test"].set_index("variant")
         sv = pd.read_csv(T / "sev_model_comparison.csv")
         self.sv = sv[(sv.dataset == "test") & (sv.variant == "cap_p995")].set_index("model")
+        self.sv_cv = sv[sv.dataset == "train_cv_oof"].set_index(["variant", "model"])
+        mono_all = mono
+        self.mono_cv = mono_all[mono_all.dataset == "train_cv_oof"].set_index("variant")
+        self.reflect = reflection_stats()
         self.null = pd.read_csv(T / "sev_null_reference.csv").set_index("dataset").loc["test"]
         self.ci = pd.read_csv(T / "bootstrap_ci.csv")
         self.rank = pd.read_csv(T / "pp_ranking_test.csv").set_index("pipeline")
@@ -99,7 +115,8 @@ def model_card(r: R) -> str:
 ## 3. 데이터와 평가 설계
 - 계약 {int(r.rows.loc['freq', 'n_rows']):,}건, 사고 {int(r.rows.loc['sev', 'n_rows']):,}건. 계약 단위 무작위 80/20 분할(seed {int(r.split['seed'].iloc[0])}): train {int(r.split.loc['train', 'n_policies']):,} / test {int(r.split.loc['test', 'n_policies']):,}. 빈도·심도·부트스트랩이 같은 분할 파일을 쓴다.
 - 전처리: Exposure 상한 1, ClaimNb 상한 4. 빈도는 전체 계약, 심도는 ClaimNb = sev 행 수인 계약만 사용. cap 임계값·구간 경계는 train에서만 산출했다.
-- 튜닝·early stopping은 train 내부 5-fold CV. test는 모델 확정 후 최종 평가에만 사용했다.
+- 튜닝·early stopping은 train 내부 5-fold CV로 했다.
+- **주의**: {selection_caveat(r)}
 
 ## 4. 성능 (test, 같은 지표·같은 분할)
 | 모델 | 빈도 deviance | 빈도 Gini | 순보험료 Gini (95% 구간) |
@@ -158,7 +175,7 @@ def readme(r: R) -> str:
 
 ## 3. 방법
 1. **빈도**: Poisson GLM(기준)과 XGBoost `count:poisson`(오프셋 log 노출). BonusMalus 단조 제약 모델을 채택했습니다.
-2. **심도**: Gamma GLM(기준)과 XGBoost `reg:gamma`. 극단값 5가지 처리 방식을 같은 평가 타깃으로 비교한 뒤 train 상위 0.5%({r.caps[0.995]:,.0f}) 절단 + 꼬리 보정을 확정했습니다.
+2. **심도**: Gamma GLM(기준)과 XGBoost `reg:gamma`. 극단값 5가지 처리 방식을 같은 평가 타깃으로 비교한 뒤 train 상위 0.5%({r.caps[0.995]:,.0f}) 절단 + 꼬리 보정을 확정했습니다. 이 선택은 근거가 약합니다(5절).
 3. **순보험료** = 빈도 × 심도. 같은 평가 지표(exposure 가중 deviance, 보정, lift, Lorenz/Gini)로 GLM과 비교하고 계약 단위 부트스트랩 1,000회로 95% 구간을 냅니다.
 4. **해석·점검**: SHAP·PDP, 연령/밀도/지역 그룹 점검(`reports/tables/fairness_notes.md`), 빈도·심도 독립성 점검.
 5. **시뮬레이션**: 단일 요율 P0를 두고, train 예측 순보험료율의 분위수로 나눈 구간에 인수 거절·요율 인상을 적용합니다. 모델 예상 손해액 기준과 실제 test 손해액 기준(부트스트랩 구간)을 모두 계산합니다. 모든 가정은 `reports/tables/p5_assumptions.csv`에 있습니다.
@@ -177,19 +194,32 @@ def readme(r: R) -> str:
 
 ![구간별 노출·손해액 비중](reports/figures/p5_segments.png)
 
-### 가정 기반 시뮬레이션 (현행 손해율 {pct(BASE['lr0'], 0)}, 사업비율 {pct(BASE['expense'], 0)}, 탄력성 {BASE['eps']}, 손익은 현행 보험료 대비 %)
+### 가정 기반 시뮬레이션 (단일 요율, 현행 손해율 {pct(BASE['lr0'], 0)}, 사업비율 {pct(BASE['expense'], 0)}, 탄력성 {BASE['eps']}, 손익은 현행 보험료 대비 %)
 | | 시나리오 | 유지 노출 | 손해율 변화(예상 기준) | 손익 변화(예상 기준) | 손익 변화(실제 손해액 기준, 95% 구간) |
 |---|---|---|---|---|---|
-{r.scen_row(r.rec, '**제안**')}
-{r.scen_row('R10_20', '요율만')}
+{r.scen_row('R10_20', '**요율만**')}
+{r.scen_row(r.rec, '거절+인상(조건부)')}
 {r.scen_row('U5', '거절만')}
-
-- 제안은 결과를 보기 전에 정한 규칙(유지 노출 90% 이상, 실제 손해액 기준 부트스트랩 하위 2.5% 값의 손익 변화가 0 초과)을 만족하는 시나리오 중 예상 기준 개선이 가장 큰 것입니다. 1쪽 제안서: [`reports/proposal.md`](reports/proposal.md).
-- **효과는 단일 요율 가정에 크게 의존합니다.** 단일 요율에서는 80% 이상 구간의 예상 손해액이 사업비를 뺀 보험료보다 커서 이탈이 늘수록 손익이 좋아집니다. 현행 요율이 위험을 일부 반영한다면 실제 개선폭은 더 작습니다.
 
 ![시나리오별 효과](reports/figures/p5_scenarios.png)
 
+### 효과는 현행 요율 가정에 크게 의존합니다
+위 표는 현행 요율이 위험을 전혀 반영하지 않는다고(k=0) 가정한 값입니다. 총보험료를 같게 두고 현행 보험료가 (예상 손해액)^k에 비례한다고 바꾸면 다음과 같습니다(예상 기준 손익 변화 %, 각 칸은 현행 합산비율 105% / 95%, ε=1).
+
+{reflection_table(r.reflect, [('R10_20', '요율만'), (r.rec, '거절+인상'), ('U5', '거절만')])}
+
+![현행 요율의 위험 반영 정도에 따른 효과](reports/figures/p5_rate_reflection.png)
+
+**제안**
+- 먼저 현행 요율이 위험을 얼마나 반영하는지 확인해야 합니다(보험료 데이터 필요).
+- 확인 전에는 **상위 10% 요율 +20%만** 적용하는 안을 권합니다. k 0~1, 합산비율 95·105%, ε ≤ 2 범위에서 손익 변화가 가장 낮아도 {sgn(r.reflect['min_within']['R10_20'])}%입니다(ε=4까지 늘리면 {sgn(r.reflect['min_high_eps']['R10_20'])}%).
+- 현행 요율이 단일 요율에 가깝다고 확인되면 거절+인상 안을 검토합니다. 같은 범위에서 {sgn(r.reflect['min_within'][r.rec])}%까지 내려갈 수 있습니다.
+- 거절+인상 안은 선정 규칙(유지 노출 90% 이상 등)으로 골랐지만, 90%는 임의값이고 부트스트랩 조건은 거르는 역할을 하지 못했습니다. 1쪽 제안서: [`reports/proposal.md`](reports/proposal.md).
+
 ## 5. 한계
+- **test가 완전히 독립적이지 않습니다**: 심도 극단값 처리(상위 0.5% 절단)는 test 성적을 함께 본 뒤 확정했습니다. train CV의 원본 금액 기준으로는 절단하지 않는 편이 낫습니다(XGBoost deviance {r.sv_cv.loc[('none', 'xgboost_gamma'), 'dev_raw_tail_scaled']:.3f} 대 {r.sv_cv.loc[('cap_p995', 'xgboost_gamma'), 'dev_raw_tail_scaled']:.3f}). 상세는 [모델 카드](reports/model_card.md) 3절.
+- **현행 요율을 모릅니다**: 시뮬레이션 효과의 크기와 시나리오 순위가 이 가정에 좌우됩니다.
+- **신뢰구간의 범위**: 부트스트랩 구간은 test 표본 변동만 담고, 모델 학습과 가정의 불확실성은 포함하지 않습니다.
 - **프랑스 데이터**: 한국 계약·제도와 직접 비교할 수 없습니다.
 - **날짜 컬럼이 없습니다**: 시계열 백테스트가 불가능하고, 무작위 분할 성능은 미래 성능을 보장하지 않습니다.
 - **빈도·심도 독립(곱셈 구조)은 가정**입니다. 계약당 사고 건수가 많을수록 평균 심도가 높습니다(train, 절단 금액 기준 1건 {cc.iloc[0].mean_capped_amount:,.0f} → 3건 이상 {cc.iloc[2].mean_capped_amount:,.0f}).

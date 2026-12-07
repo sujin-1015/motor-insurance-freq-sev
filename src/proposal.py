@@ -22,6 +22,29 @@ def sgn(x: float, d: int = 1) -> str:
     return f"{x:+.{d}f}"
 
 
+def reflection_stats() -> dict:
+    """Summaries of p5_rate_reflection.csv (current rate already reflecting risk, k); shared with src/docs.py."""
+    r = pd.read_csv(T / "p5_rate_reflection.csv")
+    within = r[r.eps <= 2]
+
+    def at(sid: str, lr0: float, k: float, eps: float = BASE["eps"]) -> float:
+        m = (r.scenario == sid) & (r.lr0 == lr0) & (r.k == k) & (r.eps == eps) & (r.basis == "expected")
+        return float(r[m]["d_profit_pct_of_base_premium"].iloc[0])
+
+    return {"at": at, "k_values": sorted(r.k.unique()),
+            "min_within": within.groupby("scenario")["d_profit_pct_of_base_premium"].min(),
+            "min_high_eps": r.groupby("scenario")["d_profit_pct_of_base_premium"].min()}
+
+
+def reflection_table(stats: dict, rows: list[tuple[str, str]]) -> str:
+    head = "| 시나리오 | " + " | ".join(f"k={k:g}" for k in stats["k_values"]) + " |"
+    sep = "|---" * (len(stats["k_values"]) + 1) + "|"
+    body = "\n".join(
+        f"| {label} | " + " | ".join(f"{sgn(stats['at'](sid, BASE['lr0'], k))} / {sgn(stats['at'](sid, 0.75, k))}" for k in stats["k_values"]) + " |"
+        for sid, label in rows)
+    return "\n".join([head, sep, body])
+
+
 def main() -> None:
     sc = pd.read_csv(T / "p5_scenarios_base.csv").set_index("scenario")
     seg = pd.read_csv(T / "p5_segments_test.csv")
@@ -53,7 +76,13 @@ def main() -> None:
     top10_act_loss = top10["actual_loss_share"].sum()
     y = comp.loc["18-25"]
     failed = sc[(sc.index != "BASE") & (~sc["meets_selection_rule"].astype(bool))]
-    ref_str = ", ".join(f"{SCENARIOS[i][0]}(유지 노출 {sc.loc[i, 'exp_retained_exposure_pct']:.1f}%)" for i in failed.index)
+    ref_str = ", ".join(f"{SCENARIOS[i][0]}(유지 노출 {sc.loc[i, 'exp_retained_exposure_pct']:.2f}%)" for i in failed.index)
+    ci_note = ("부트스트랩 조건은 모든 시나리오가 통과해 거르는 역할을 하지 못했다."
+               if (sc.drop("BASE")["real_d_profit_pct_ci_low"] > 0).all() else "부트스트랩 조건에서 탈락한 시나리오가 있다.")
+    st = reflection_stats()
+    off = seg[(seg.ae_ci_high < 1) | (seg.ae_ci_low > 1)]
+    off_str = ", ".join(f"{s.label} 구간 {s.actual_over_expected:.2f}(95% 구간 {s.ae_ci_low:.2f}~{s.ae_ci_high:.2f})" for s in off.itertuples())
+    off_note = f"특히 {off_str}은 1을 벗어나 표본 잡음으로 보기 어렵다. 거절+인상 안(`{rec}`)은 80~90% 구간의 요율도 올리지만, 요율만 올리는 안(`{alt_rate}`)은 이 구간을 건드리지 않는다." if len(off) else ""
 
     def scen_row(i: str, label: str) -> str:
         s = sc.loc[i]
@@ -66,7 +95,7 @@ def main() -> None:
 
     md = f"""# 개선 제안서: 예상 손해액 기반 인수·요율 조정 (1쪽)
 
-> **읽기 전 주의**: 이 문서의 손해율·손익 수치는 모두 **가정 기반 시뮬레이션 값**이며 예측이 아니다. 데이터(프랑스 자동차 배상책임 보험 공개 데이터 freMTPL2)에는 보험료가 없어 손해율을 관측할 수 없다. 기본 가정은 현행 단일 요율 · 현행 손해율 {pct(BASE['lr0'], 0)} · 사업비율 {pct(BASE['expense'], 0)} · 가격 탄력성 ε={BASE['eps']} · 이탈 계약 위험 θ={BASE['theta']}이며 전체 가정은 `reports/tables/p5_assumptions.csv`에 있다. 이 문서의 모든 수치는 `python -m src.proposal`이 `reports/tables/`의 CSV에서 생성한다.
+> **읽기 전 주의**: 이 문서의 손해율·손익 수치는 모두 **가정 기반 시뮬레이션 값**이며 예측이 아니다. 데이터(프랑스 자동차 배상책임 보험 공개 데이터 freMTPL2)에는 보험료가 없어 손해율을 관측할 수 없다. 기본 가정은 현행 단일 요율(위험 반영 정도 k=0) · 현행 손해율 {pct(BASE['lr0'], 0)} · 사업비율 {pct(BASE['expense'], 0)} · 가격 탄력성 ε={BASE['eps']} · 이탈 계약 위험 θ={BASE['theta']}이며 전체 가정은 `reports/tables/p5_assumptions.csv`에 있다. 이 문서의 모든 수치는 `python -m src.proposal`이 `reports/tables/`의 CSV에서 생성한다.
 
 ## 1. 문제
 - 위험이 다른 계약이 같은 요율을 내면 위험이 낮은 계약이 높은 계약의 손해를 메운다(교차보조). 단일 요율을 가정하면 예상 손해액이 높은 구간은 구조적으로 적자 구간이 된다.
@@ -84,23 +113,32 @@ def main() -> None:
 - 단일 요율 가정에서는 80% 이상 구간의 노출당 예상 손해액이 사업비를 뺀 보험료보다 크다. 이 구간에서는 이탈이 생길수록 손익이 개선되므로 아래 효과는 이 가정에 크게 의존한다(5절).
 
 ## 3. 제안
-1. **상위 5% 인수 거절**, 90~95% 구간 요율 +20%, 80~90% 구간 요율 +10% (`{rec}`).
-2. 선정 규칙(결과를 보기 전에 정함): 유지 노출 ≥ 90% **그리고** 실제 test 손해액 기준 부트스트랩 하위 2.5% 값의 손익 변화 > 0인 시나리오 중 모델 예상 기준 손익 개선이 가장 큰 것. 탈락: {ref_str}.
-3. 거절이 어려우면 요율만 올리는 `{alt_rate}`(상위 10% +20%)를 차선으로 둔다. 효과는 작지만 유지 노출이 {sc.loc[alt_rate, 'exp_retained_exposure_pct']:.1f}%다.
+1. **먼저 확인**: 현행 요율이 위험을 이미 얼마나 반영하는지. 보험료 데이터가 있어야 알 수 있고, 답에 따라 효과의 크기와 순위가 달라진다.
+2. **확인 전에는 요율만 조정**: 상위 10% 요율 +20% (`{alt_rate}`). 위험 반영 정도 k 0~1, 현행 합산비율 95·105%, ε ≤ 2 범위에서 손익 변화가 가장 낮아도 {sgn(st['min_within'][alt_rate])}%다(ε를 4까지 늘리면 {sgn(st['min_high_eps'][alt_rate])}%). 유지 노출 {sc.loc[alt_rate, 'exp_retained_exposure_pct']:.1f}%.
+3. **현행 요율이 단일 요율에 가깝다고 확인되면**: 상위 5% 인수 거절 + 90~95% 요율 +20% + 80~90% 요율 +10% (`{rec}`). 단일 요율이면 효과가 크지만, 같은 범위에서 {sgn(st['min_within'][rec])}%까지 내려갈 수 있다.
+
+`{rec}`는 단일 요율 가정에서 선정 규칙(유지 노출 ≥ 90%, 실제 test 손해액 기준 부트스트랩 하위 2.5% 값의 손익 변화 > 0, 그중 예상 기준 개선 최대)으로 고른 안이다. 규칙의 약점: 시나리오 실행 전에 정했지만 test의 구간별 결과를 이미 본 뒤였고, 90%는 임의값이며, {ci_note} 사실상 유지 노출 90% 안에서 가장 공격적인 안이다. 탈락: {ref_str}.
 
 ## 4. 기대효과 (가정 기반, 손익은 현행 보험료 대비 %)
+**단일 요율(k=0)일 때**
+
 | | 시나리오 | 유지 노출 | 손해율 변화(예상 기준) | 손익 변화(예상 기준) | 손해율 변화(실제 손해액 기준) | 손익 변화(실제 손해액 기준, 95% 구간) |
 |---|---|---|---|---|---|---|
-{scen_row(rec, '**제안**')}
-{scen_row(alt_rate, '차선(요율만)')}
+{scen_row(alt_rate, '**요율만**')}
+{scen_row(rec, '거절+인상(조건부)')}
 {scen_row(alt_dec, '거절만')}
 
-- 현행 기준선: 예상 기준 손해율 {pct(base_row.exp_loss_ratio)}, 합산비율 {pct(base_row.exp_combined_ratio)}(가정). 실제 test 손해액 기준 현행 손해율은 {pct(base_row.real_loss_ratio)}로 낮다(실제 손해액이 모델 예상보다 작기 때문, 5절). 변화량은 두 기준 모두 같은 보험료를 쓴 차이다.
-- 민감도(한 번에 한 가정만 변경: 현행 손해율 75~90%, 사업비 15~25%, ε 0.5~2, θ 0.8~1, 손해액 배수 0.9~1.1): 제안의 손익 변화는 예상 기준 {sgn(rng['expected'][0])}~{sgn(rng['expected'][1])}%, 실제 손해액 기준 {sgn(rng['realized'][0])}~{sgn(rng['realized'][1])}%. {sign_note} ε만 바꾸면 {sgn(eps_rng.min())}~{sgn(eps_rng.max())}%, θ만 바꾸면 {sgn(theta_rng.min())}~{sgn(theta_rng.max())}%.
+**현행 요율이 위험을 반영할수록** (예상 기준 손익 변화 %, 각 칸은 현행 합산비율 105% / 95%, ε=1, `p5_rate_reflection.png`)
+
+{reflection_table(st, [(alt_rate, '요율만'), (rec, '거절+인상'), (alt_dec, '거절만')])}
+
+- 현행 기준선: 예상 기준 손해율 {pct(base_row.exp_loss_ratio)}, 합산비율 {pct(base_row.exp_combined_ratio)}(가정). 실제 test 손해액 기준 현행 손해율은 {pct(base_row.real_loss_ratio)}로 낮다(5절). 실제 손해액 기준은 구간 순위를 점검할 뿐, 보험료·이탈 가정을 검증하지 않는다.
+- 단일 요율을 고정한 민감도(한 번에 한 가정만 변경: 현행 손해율 75~90%, 사업비 15~25%, ε 0.5~2, θ 0.8~1, 손해액 배수 0.9~1.1): `{rec}`의 손익 변화는 예상 기준 {sgn(rng['expected'][0])}~{sgn(rng['expected'][1])}%, 실제 손해액 기준 {sgn(rng['realized'][0])}~{sgn(rng['realized'][1])}%. {sign_note} ε만 바꾸면 {sgn(eps_rng.min())}~{sgn(eps_rng.max())}%, θ만 바꾸면 {sgn(theta_rng.min())}~{sgn(theta_rng.max())}%.
 
 ## 5. 리스크와 한계
-- **단일 요율 가정 의존**: 현행 요율이 이미 위험을 일부 반영한다면 실제 개선폭은 위 값보다 작다. 이 분석은 그 정도를 알 수 없다. 이탈이 늘수록 손익이 좋아지는 것도 적자 구간을 가정했기 때문이다. 격자(`p5_grid.png`)에서 요율 인상 효과가 상위 10% 전체가 이탈한 값({grid_max:+.1f}%)에서 더 커지지 않는 것이 이를 보여준다.
-- **모델 위험**: test 전체 실제/예상 손해액 비율은 {ae['estimate']:.2f}(95% 구간 {ae['ci_low']:.2f}~{ae['ci_high']:.2f}). 구간별로는 {seg.actual_over_expected.min():.2f}~{seg.actual_over_expected.max():.2f}로, {'모든 구간에서 모델이 손해액을 다소 크게 본다' if seg.actual_over_expected.max() < 1 else '일부 구간은 모델이 손해액을 작게 본다'}. 효과는 모델 예상 기준이 실제 기준보다 {sc.loc[rec, 'exp_d_profit_pct_of_base_premium'] - sc.loc[rec, 'real_d_profit_pct_of_base_premium']:.1f}%p 크다.
+- **현행 요율 가정 의존**: 단일 요율에서는 고위험 구간이 적자라 이탈이 늘수록 손익이 좋아진다(격자 `p5_grid.png`의 최댓값 {grid_max:+.1f}%는 상위 10% 전체 이탈과 같다). 현행 요율이 위험을 반영할수록 거절 효과는 줄고, 현행이 적자인 가정에서는 계약 축소만으로도 손익이 개선된 것처럼 보인다. k는 데이터로 알 수 없다.
+- **test가 완전히 독립적이지 않음**: 심도 극단값 처리(상위 0.5% 절단)는 test 성적을 함께 본 뒤 확정했다. train CV의 원본 금액 기준으로는 절단하지 않는 편이 낫다(모델 카드 3절). 부트스트랩 구간은 test 표본 변동만 담고, 모델 학습과 가정의 불확실성은 포함하지 않는다.
+- **모델 위험**: test 전체 실제/예상 손해액 비율은 {ae['estimate']:.2f}(95% 구간 {ae['ci_low']:.2f}~{ae['ci_high']:.2f}). 구간별로는 {seg.actual_over_expected.min():.2f}~{seg.actual_over_expected.max():.2f}로, {'모든 구간에서 모델이 손해액을 다소 크게 본다' if seg.actual_over_expected.max() < 1 else '일부 구간은 모델이 손해액을 작게 본다'}. {off_note}`{rec}`의 효과는 모델 예상 기준이 실제 기준보다 {sc.loc[rec, 'exp_d_profit_pct_of_base_premium'] - sc.loc[rec, 'real_d_profit_pct_of_base_premium']:.1f}%p 크다.
 - **심도·꼬리**: 심도 신호가 약하고 고액 사고가 손해액을 좌우한다. 구간별 실제 손해액 비중의 95% 신뢰구간이 넓다(`p5_segments.png`).
 - **가격 탄력성·역선택**: 데이터로 추정할 수 없다. 임의 가정이며 실제 이탈 행동, 경쟁사 반응, 재계약 효과는 반영하지 않았다.
 - **공정성·규제**: 상위 10% 구간에 18~25세가 포함된 비중이 높다. 이 연령대는 포트폴리오 노출의 {pct(y.exposure_share_portfolio)}지만 조치 대상 노출의 {pct(y.exposure_share_of_affected_top10)}이고, 연령대 노출의 {pct(y.share_of_group_exposure_in_top10)}가 상위 10%에 속한다. 연령이 직접 요율·인수 기준이 되는 것은 규제와 공정성 검토가 필요하다. 한국 규제는 이 분석으로 확인하지 않았다.
