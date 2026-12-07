@@ -7,7 +7,7 @@ from __future__ import annotations
 import pandas as pd
 
 from src import config
-from src.simulate import BASE, SCENARIOS
+from src.scenario import BASE, SCENARIOS
 
 T = config.TABLES_DIR
 OUT = config.ROOT / "reports" / "proposal.md"
@@ -107,7 +107,7 @@ def main() -> None:
 - **BonusMalus**: 과거 사고 이력이 반영된 값이다. 신계약 시점에 같은 방식으로 쓸 수 있는지 확인이 필요하다.
 - **데이터**: 프랑스 자료이며 한국 계약·제도와 직접 비교할 수 없다. 날짜가 없어 시계열 검증을 못 했고 무작위 분할 성능이 미래 성능을 보장하지 않는다. 사업비 고정비, 재보험, 투자수익, 위험 마진, 담보 구분은 제외했고, 사고는 "지급 기록이 있는 사고"로 정의했다. 빈도·심도 독립은 가정이다.
 """
-    OUT.write_text(md, encoding="utf-8")
+    OUT.write_text(md, encoding="utf-8", newline="\n")
     print("wrote", OUT, len(md.splitlines()), "lines")
 
 

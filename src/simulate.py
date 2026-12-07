@@ -24,34 +24,12 @@ from src import config, features
 from src.eda_plots import BLUE, GRAY, INK, MUTED
 from src.monotone import MONO_PRED_PATH
 from src.premium import PREMIUM_PATH
+from src.scenario import BAND_LABELS, BASE, SCENARIOS, SENS, SENS_LABEL, deltas, p0_from, run_all, simulate
 
 ORANGE = "#d9822b"
 T, F = config.TABLES_DIR, config.FIGURES_DIR
 B = 1000
 CUT_PCT = [0.80, 0.90, 0.95, 0.97]
-BAND_LABELS = ["하위 80%", "80~90%", "90~95%", "95~97%", "상위 3%"]
-
-# ---- baseline assumptions (illustrative; NOT estimated from the data)
-BASE = {"lr0": 0.85, "expense": 0.20, "eps": 1.0, "theta": 1.0, "m": 1.0}
-SENS = {"lr0": [0.75, 0.80, 0.85, 0.90], "expense": [0.15, 0.20, 0.25], "eps": [0.5, 1.0, 2.0],
-        "theta": [0.8, 0.9, 1.0], "m": [0.9, 1.0, 1.1]}
-SENS_LABEL = {"lr0": "현행 손해율 가정 (75~90%)", "expense": "사업비율 (15~25%)", "eps": "가격 탄력성 ε (0.5~2.0)",
-              "theta": "이탈 계약의 상대 위험 θ (0.8~1.0)", "m": "손해액 수준 배수 m (0.9~1.1)"}
-
-# band index: 0 <80%, 1 80-90%, 2 90-95%, 3 95-97%, 4 >=97% of train predicted loss cost
-SCENARIOS = {
-    "R10_10": ("상위 10% 요율 +10%", {2: .10, 3: .10, 4: .10}),
-    "R10_20": ("상위 10% 요율 +20%", {2: .20, 3: .20, 4: .20}),
-    "R10_30": ("상위 10% 요율 +30%", {2: .30, 3: .30, 4: .30}),
-    "R20_10": ("상위 20% 요율 +10%", {1: .10, 2: .10, 3: .10, 4: .10}),
-    "R20_20": ("상위 20% 요율 +20%", {1: .20, 2: .20, 3: .20, 4: .20}),
-    "U3": ("상위 3% 인수 거절", {4: "decline"}),
-    "U5": ("상위 5% 인수 거절", {3: "decline", 4: "decline"}),
-    "U10": ("상위 10% 인수 거절", {2: "decline", 3: "decline", 4: "decline"}),
-    "C1": ("상위 3% 거절 + 90~97% 요율 +20%", {4: "decline", 2: .20, 3: .20}),
-    "C2": ("상위 5% 거절 + 90~95% +20% + 80~90% +10%", {3: "decline", 4: "decline", 2: .20, 1: .10}),
-}
-
 
 def weighted_quantile(x: np.ndarray, w: np.ndarray, q: list[float]) -> np.ndarray:
     o = np.argsort(x, kind="mergesort")
@@ -71,53 +49,11 @@ def load_frame() -> tuple[pd.DataFrame, np.ndarray]:
     return prem, cuts
 
 
-def simulate(seg: np.ndarray, actions: dict, p0: float, lr0_unused=None, *, expense: float, eps: float, theta: float,
-             m: float, basis: str) -> dict:
-    """seg: array (5 bands x [exposure, expected_loss, actual_loss]). Returns totals for one scenario."""
-    exposure = seg[:, 0].copy()
-    loss = (seg[:, 1] * m if basis == "expected" else seg[:, 2]).copy()
-    premium = p0 * exposure
-    for b, a in actions.items():
-        if a == "decline":
-            ell, r, th = 1.0, 0.0, 1.0
-        else:
-            r, th = a, theta
-            ell = min(1.0, eps * r)
-        premium[b] = p0 * exposure[b] * (1 - ell) * (1 + r)
-        loss[b] = loss[b] * (1 - ell * th)
-        exposure[b] = exposure[b] * (1 - ell)
-    prem, ls = premium.sum(), loss.sum()
-    return {"exposure": exposure.sum(), "premium": prem, "loss": ls, "expense": expense * prem,
-            "loss_ratio": ls / prem, "combined_ratio": ls / prem + expense, "profit": prem - ls - expense * prem}
-
-
-def deltas(sim: dict, base: dict, base_premium: float) -> dict:
-    return {"retained_exposure_pct": 100 * sim["exposure"] / base["exposure"],
-            "loss_ratio": sim["loss_ratio"], "combined_ratio": sim["combined_ratio"],
-            "d_loss_ratio_pp": 100 * (sim["loss_ratio"] - base["loss_ratio"]),
-            "profit": sim["profit"], "d_profit": sim["profit"] - base["profit"],
-            "d_profit_pct_of_base_premium": 100 * (sim["profit"] - base["profit"]) / base_premium}
-
-
 def band_sums(df: pd.DataFrame, cnt: np.ndarray | None = None) -> np.ndarray:
     c = np.ones(len(df)) if cnt is None else cnt
     codes = df["band"].to_numpy()
     cols = [df["exposure_c"].to_numpy(), df["exp_loss"].to_numpy(), df["loss_raw"].to_numpy()]
     return np.column_stack([np.bincount(codes, weights=c * v, minlength=5) for v in cols])
-
-
-def run_all(seg: np.ndarray, p0: float, params: dict, basis: str) -> dict[str, dict]:
-    kw = {k: params[k] for k in ("eps", "theta", "m")}
-    base = simulate(seg, {}, p0, expense=params["expense"], basis=basis, **kw)
-    out = {"BASE": {**base, **deltas(base, base, base["premium"])}}
-    for sid, (_, actions) in SCENARIOS.items():
-        s = simulate(seg, actions, p0, expense=params["expense"], basis=basis, **kw)
-        out[sid] = {**s, **deltas(s, base, base["premium"])}
-    return out
-
-
-def p0_from(seg: np.ndarray, lr0: float) -> float:
-    return seg[:, 1].sum() / lr0 / seg[:, 0].sum()
 
 
 def main() -> None:
