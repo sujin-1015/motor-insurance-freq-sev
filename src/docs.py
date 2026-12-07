@@ -11,11 +11,10 @@ import json
 import pandas as pd
 
 from src import config
-from src.proposal import reflection_stats, reflection_table
+from src.proposal import background, reflection_stats, reflection_table
 from src.scenario import BASE, SCENARIOS
 
 T = config.TABLES_DIR
-PLACEHOLDER = "[직접 입력: 수치, 출처 링크]"
 
 
 def pct(x: float, d: int = 1) -> str:
@@ -164,7 +163,7 @@ def readme(r: R) -> str:
 > **읽기 전 주의** 데이터는 프랑스 자동차 배상책임 보험 공개 데이터(freMTPL2)이며 한국 보험사 데이터가 아닙니다. 이 데이터에는 보험료가 없어 손해율을 관측할 수 없습니다. 이 문서의 손해율·손익 수치는 모두 **가정 기반 시뮬레이션 값**이며 예측이 아닙니다. 결과 수치는 코드 실행 결과(`reports/tables/`)에서 생성했습니다(`python -m src.docs`).
 
 ## 1. 문제 정의
-- 배경: 국내 자동차보험 손해율·합산비율·건당 보험금 등 {PLACEHOLDER}
+{background(polite=True)}
 - 질문: 사고 빈도와 사고당 심도를 따로 모델링하면 예상 손해액이 높은 구간을 어디까지 가려낼 수 있는가? 그 구간에 인수 거절·요율 인상을 적용하면 (가정하에) 손익이 얼마나 달라지는가?
 - 현행 요율은 **단일 요율 + 민감도**로 둡니다. 위험비례 요율을 가정하면 세그먼트 손해율이 구조적으로 같아져 개선 여지를 볼 수 없으므로 단일 요율이어야 하고, 대신 현행 손해율·사업비·가격 탄력성·역선택·손해액 수준을 바꿔 가며 민감도를 봅니다.
 

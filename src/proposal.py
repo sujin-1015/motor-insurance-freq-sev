@@ -11,7 +11,11 @@ from src.scenario import BASE, SCENARIOS
 
 T = config.TABLES_DIR
 OUT = config.ROOT / "reports" / "proposal.md"
-PLACEHOLDER = "[직접 입력: 수치, 출처 링크]"
+
+# Korean market background: external published figures, not results of this project (checked 2026-12-07).
+SRC_FSS_2025 = "https://eiec.kdi.re.kr/policy/materialView.do?num=278412"
+SRC_FSS_2026H1 = "https://www.fss.or.kr/fss/bbs/B0000188/view.do?nttId=228597&menuNo=200218"
+SRC_NEWS_2026H1 = "https://m.etoday.co.kr/news/view/2625235"  # claim count / incurred loss are not on the FSS page
 
 
 def pct(x: float, d: int = 1) -> str:
@@ -20,6 +24,17 @@ def pct(x: float, d: int = 1) -> str:
 
 def sgn(x: float, d: int = 1) -> str:
     return f"{x:+.{d}f}"
+
+
+def background(polite: bool) -> str:
+    """Background bullet shared by the proposal (plain style) and the README (polite style)."""
+    assumed = f"손해율 {pct(BASE['lr0'], 0)}, 사업비율 {pct(BASE['expense'], 0)}"
+    motive = "건수와 손해액이 반대로 움직였다는 점은 빈도와 심도를 나눠 볼 이유가 " + ("됩니다." if polite else "된다.")
+    note = f"시뮬레이션의 가정({assumed})은 이 통계에서 산출한 값이 " + ("아닙니다." if polite else "아니다.")
+    return f"""- 배경: 국내 자동차보험 시장 통계(잠정치)이며 이 분석의 데이터와는 별개{"입니다" if polite else "다"}. {note}
+  - 2025년: 손해율 87.5%, 사업비율 16.2%, 합산비율 103.7%, 보험손익 −7,080억원 ([금융감독원 발표, KDI 게재]({SRC_FSS_2025}))
+  - 2026년 상반기: 손해율 84.9%, 사업비율 17.0%, 합산비율 101.9%, 보험손익 −1,848억원 ([금융감독원 보도자료]({SRC_FSS_2026H1}))
+  - 2026년 상반기 사고 건수는 전년 동기보다 4.5% 줄었고 발생손해액은 2.8% 늘었{"습니다" if polite else "다"} ([이투데이, 금융감독원 발표 인용]({SRC_NEWS_2026H1})). {motive}"""
 
 
 def reflection_stats() -> dict:
@@ -95,11 +110,11 @@ def main() -> None:
 
     md = f"""# 개선 제안서: 예상 손해액 기반 인수·요율 조정 (1쪽)
 
-> **읽기 전 주의**: 이 문서의 손해율·손익 수치는 모두 **가정 기반 시뮬레이션 값**이며 예측이 아니다. 데이터(프랑스 자동차 배상책임 보험 공개 데이터 freMTPL2)에는 보험료가 없어 손해율을 관측할 수 없다. 기본 가정은 현행 단일 요율(위험 반영 정도 k=0) · 현행 손해율 {pct(BASE['lr0'], 0)} · 사업비율 {pct(BASE['expense'], 0)} · 가격 탄력성 ε={BASE['eps']} · 이탈 계약 위험 θ={BASE['theta']}이며 전체 가정은 `reports/tables/p5_assumptions.csv`에 있다. 이 문서의 모든 수치는 `python -m src.proposal`이 `reports/tables/`의 CSV에서 생성한다.
+> **읽기 전 주의**: 이 문서의 손해율·손익 수치는 모두 **가정 기반 시뮬레이션 값**이며 예측이 아니다. 데이터(프랑스 자동차 배상책임 보험 공개 데이터 freMTPL2)에는 보험료가 없어 손해율을 관측할 수 없다. 기본 가정은 현행 단일 요율(위험 반영 정도 k=0) · 현행 손해율 {pct(BASE['lr0'], 0)} · 사업비율 {pct(BASE['expense'], 0)} · 가격 탄력성 ε={BASE['eps']} · 이탈 계약 위험 θ={BASE['theta']}이며 전체 가정은 `reports/tables/p5_assumptions.csv`에 있다. 배경의 국내 시장 통계(출처 링크 표기)를 제외한 모든 수치는 `python -m src.proposal`이 `reports/tables/`의 CSV에서 생성한다.
 
 ## 1. 문제
 - 위험이 다른 계약이 같은 요율을 내면 위험이 낮은 계약이 높은 계약의 손해를 메운다(교차보조). 단일 요율을 가정하면 예상 손해액이 높은 구간은 구조적으로 적자 구간이 된다.
-- 배경: 국내 자동차보험 손해율·합산비율·건당 보험금 등 {PLACEHOLDER}
+{background(polite=False)}
 - 질문: 사고 빈도와 심도를 분리해 구한 예상 손해액으로 고위험 구간을 찾고, 어떤 인수·요율 조치가 (가정하에) 손익을 얼마나 개선하는가?
 
 ## 2. 근거 (test 분할 {int(seg.n_policies.sum()):,}건, 모델은 train에서만 학습)
