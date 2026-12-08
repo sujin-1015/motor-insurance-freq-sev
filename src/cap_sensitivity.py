@@ -1,4 +1,5 @@
-"""Does the proposal survive a different severity cap? Re-runs the Phase 5 arithmetic for every cap variant.
+"""Does the proposal survive a different severity term? Re-runs the Phase 5 arithmetic for every cap variant
+and for a constant severity.
 
     python -m src.cap_sensitivity        # run after: src.severity final, src.premium, src.monotone
 
@@ -89,6 +90,10 @@ def main() -> None:
             out, mask = evaluate_severity(prem, full[f"mu_{model}_{variant}"].to_numpy() * scale)
             masks[(model, variant)] = mask
             rows.append({"model": model, "variant": variant, "tail_scale": scale, **out})
+    # no severity model at all: every claim costs the train mean (what the written pipeline rule picks)
+    out, mask = evaluate_severity(prem, np.full(len(prem), tr_claims["ClaimAmount"].mean()))
+    masks[("constant", "mean")] = mask
+    rows.append({"model": "constant", "variant": "mean", "tail_scale": 1.0, **out})
     res = pd.DataFrame(rows)
 
     adopted = masks[("xgboost_gamma", SEV_VARIANT)][is_test]

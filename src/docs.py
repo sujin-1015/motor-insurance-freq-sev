@@ -11,7 +11,8 @@ import json
 import pandas as pd
 
 from src import config
-from src.proposal import background, reflection_stats, reflection_table
+from src.proposal import (background, cap_check, kept_note, pipeline_stats, ranking_note, reflection_stats,
+                          reflection_table, selection_note)
 from src.scenario import BASE, SCENARIOS
 
 T = config.TABLES_DIR
@@ -34,6 +35,31 @@ def selection_caveat(r: "R") -> str:
             f"Gamma GLM {cv.loc[('none', 'gamma_glm'), 'dev_raw_tail_scaled']:.3f} 대 {cv.loc[('cap_p995', 'gamma_glm'), 'dev_raw_tail_scaled']:.3f}). "
             f"BonusMalus 단조 제약의 채택 근거도 test 수치로 정리했으나 train CV에서도 같은 방향이다(빈도 Gini {r.mono_cv.loc['unconstrained', 'gini']:.3f} → {r.mono_cv.loc['mono_bm', 'gini']:.3f}). "
             f"따라서 test 성능은 완전히 독립적인 최종 평가가 아니다.")
+
+
+def pipeline_table() -> str:
+    """Every pure-premium pipeline: train CV (what the rule uses) and test (descriptive)."""
+    s = pipeline_stats()
+    cv, te = s["cv"], s["test"]
+    names = {"glm_x_const": "GLM × 상수", "tweedie": "Tweedie GLM", "glm_x_glm": "GLM × GLM", "mono_x_const": "단조 × 상수",
+             "mono_x_glm": "단조 × GLM", "glm_x_xgb": "GLM × XGBoost", "mono_x_xgb": "단조 × XGBoost",
+             "xgb_x_const": "XGBoost × 상수", "xgb_x_glm": "XGBoost × GLM", "xgb_x_xgb": "XGBoost × XGBoost"}
+
+    def verdict(p: str) -> str:
+        r = cv.loc[p]
+        tags = [t for flag, t in ((not r.is_candidate, "점검용"), (r.rule_selected, "**규칙 선택**"),
+                                  (r.is_best_gini, "후보 중 최고"),
+                                  (r.not_distinguishable_from_best and not r.is_best_gini and not r.rule_selected, "최고와 구분 안 됨"))
+                if flag]
+        if p == "mono_x_xgb":
+            tags.append("**채택**")
+        return ", ".join(tags)
+
+    rows = "\n".join(
+        f"| {label} | {cv.loc[p].gini:.3f} | {cv.loc[p].gini_capped_loss:.3f} | {cv.loc[p].tweedie_dev:.2f} | {te.loc[p].gini:.3f} | {te.loc[p].gini_capped_loss:.3f} | {verdict(p)} |"
+        for p, label in names.items())
+    return ("| 조합 (빈도 × 심도, 위에서부터 단순한 순) | CV Gini | CV Gini(절단 손해) | CV Tweedie deviance | test Gini | test Gini(절단 손해) | 판정 |\n"
+            "|---|---|---|---|---|---|---|\n" + rows)
 
 
 class R:
@@ -116,6 +142,7 @@ def model_card(r: R) -> str:
 - 전처리: Exposure 상한 1, ClaimNb 상한 4. 빈도는 전체 계약, 심도는 ClaimNb = sev 행 수인 계약만 사용. cap 임계값·구간 경계는 train에서만 산출했다.
 - 튜닝·early stopping은 train 내부 5-fold CV로 했다.
 - **주의**: {selection_caveat(r)}
+- {cap_check(polite=False)}
 
 ## 4. 성능 (test, 같은 지표·같은 분할)
 | 모델 | 빈도 deviance | 빈도 Gini | 순보험료 Gini (95% 구간) |
@@ -131,6 +158,19 @@ def model_card(r: R) -> str:
 - 포트폴리오 실제/예상 손해액 {ae.estimate:.2f}(95% 구간 {ae.ci_low:.2f}~{ae.ci_high:.2f}). test의 실제 손해액이 예측보다 낮다.
 - 가장 큰 영향 변수(빈도, 평균 |SHAP|): {top.feature} {top.freq_mean_abs_shap_mono_bm:.2f}.
 
+### 채택 모델과 GLM×GLM의 순위
+- {ranking_note(polite=False)}
+- test에서 같은 Gamma GLM 심도를 곱하면 단조 빈도({pipeline_stats()['test'].loc['mono_x_glm'].gini:.3f})와 GLM 빈도({pipeline_stats()['test'].loc['glm_x_glm'].gini:.3f})는 거의 같다. test 원본 손해액의 격차는 심도 항에서 나온다(단조 빈도에 XGBoost 심도 대신 GLM 심도를 곱하면 {pipeline_stats()['test'].loc['mono_x_xgb'].gini:.3f} → {pipeline_stats()['test'].loc['mono_x_glm'].gini:.3f}). train CV에서는 반대로 XGBoost 심도 쪽이 약간 높다({pipeline_stats()['cv'].loc['mono_x_xgb'].gini:.3f} 대 {pipeline_stats()['cv'].loc['mono_x_glm'].gini:.3f}).
+
+### 순보험료 조합 선택 규칙 (train 5-fold CV)
+규칙: ① 후보는 빈도 {{Poisson GLM, 단조 XGBoost}} × 심도 {{상수, Gamma GLM, XGBoost}}와 Tweedie GLM(제약 없는 XGBoost 빈도는 BonusMalus 설명 가능성 때문에 점검용) ② 1차 지표는 out-of-fold 순보험료 Gini, 2차는 Tweedie deviance ③ 최고와의 Gini 차이 95% 구간이 0을 포함하고 deviance가 유의하게 높지 않으면 "구분 안 됨" ④ 그중 가장 단순한 조합.
+
+{pipeline_table()}
+
+- {selection_note(polite=False)}
+- {kept_note(polite=False)}
+- 주의: XGBoost의 설정값과 라운드 수는 같은 fold에서 골랐으므로 CV 비교는 XGBoost에 약간 유리하다. 구간은 계약 재표집만 반영하며 재학습 변동은 없다.
+
 ## 5. 한계와 위험
 - **프랑스 데이터**: 한국의 계약·담보·제도·사고 처리와 직접 비교할 수 없다.
 - **날짜 없음**: 시계열 백테스트가 불가능하다. 무작위 분할 성능은 미래 성능을 보장하지 않는다.
@@ -144,7 +184,7 @@ def model_card(r: R) -> str:
 - 18~25세는 포트폴리오 노출의 {pct(y.exposure_share_portfolio)}지만 예상 손해액 상위 10% 구간 노출의 {pct(y.exposure_share_of_affected_top10)}를 차지한다. 연령 등 속성을 인수·요율 기준에 직접 쓰는 것은 규제·공정성 검토가 필요하다.
 
 ## 7. 재현
-`python -m src.run_phase1` → `python -m src.frequency final` → `python -m src.severity final` → `python -m src.run_phase4` → `python -m src.simulate` → `python -m src.docs` (seed {config.SEED}). 단계별 안내는 README 참조.
+`python -m src.run_phase1` → `python -m src.frequency final` → `python -m src.severity final` → `python -m src.run_phase4` → `python -m src.simulate` → `python -m src.pipeline_selection` → `python -m src.cap_sensitivity` → `python -m src.docs` (seed {config.SEED}). 단계별 안내는 README 참조.
 """
 
 
@@ -175,7 +215,7 @@ def readme(r: R) -> str:
 ## 3. 방법
 1. **빈도**: Poisson GLM(기준)과 XGBoost `count:poisson`(오프셋 log 노출). BonusMalus 단조 제약 모델을 채택했습니다.
 2. **심도**: Gamma GLM(기준)과 XGBoost `reg:gamma`. 극단값 5가지 처리 방식을 같은 평가 타깃으로 비교한 뒤 train 상위 0.5%({r.caps[0.995]:,.0f}) 절단 + 꼬리 보정을 확정했습니다. 이 선택은 근거가 약합니다(5절).
-3. **순보험료** = 빈도 × 심도. 같은 평가 지표(exposure 가중 deviance, 보정, lift, Lorenz/Gini)로 GLM과 비교하고 계약 단위 부트스트랩 1,000회로 95% 구간을 냅니다.
+3. **순보험료** = 빈도 × 심도. 같은 평가 지표(exposure 가중 deviance, 보정, lift, Lorenz/Gini)로 GLM과 비교하고 계약 단위 부트스트랩 1,000회로 95% 구간을 냅니다. 조합 전체는 선택 규칙을 먼저 적은 뒤 train 5-fold CV로 다시 비교했습니다(`src/pipeline_selection.py`, test 결과를 안 뒤에 작성한 규칙).
 4. **해석·점검**: SHAP·PDP, 연령/밀도/지역 그룹 점검(`reports/tables/fairness_notes.md`), 빈도·심도 독립성 점검.
 5. **시뮬레이션**: 단일 요율 P0를 두고, train 예측 순보험료율의 분위수로 나눈 구간에 인수 거절·요율 인상을 적용합니다. 모델 예상 손해액 기준과 실제 test 손해액 기준(부트스트랩 구간)을 모두 계산합니다. 모든 가정은 `reports/tables/p5_assumptions.csv`에 있습니다.
 
@@ -189,6 +229,9 @@ def readme(r: R) -> str:
 - 제약 없는 XGBoost는 GLM보다 deviance가 낮고 Gini가 높습니다(차이 {r.interval(r.diff('freq_gini', 'xgb - glm'))}). BonusMalus 단조 제약으로 줄어드는 정확도는 작습니다(Gini {r.interval(r.diff('freq_gini', 'xgb_mono_bm - xgb'))}).
 - **심도는 신호가 약합니다.** 상수 예측 대비 test deviance 감소는 원본 금액 기준 {pct(1 - sev_x.dev_raw_tail_scaled / r.null.dev_raw)}, 절단 금액 기준 {pct(1 - sev_x.dev_cap_p995 / r.null.dev_cap_p995)}이고, GLM({sev_g.dev_cap_p995:.3f})과 XGBoost({sev_x.dev_cap_p995:.3f})의 차이는 통계적으로 구분되지 않습니다.
 - 순보험료 단계의 GLM과 XGBoost 순위 능력 차이도 구분되지 않습니다(Gini 차이 {r.interval(r.diff('pp_gini', 'xgb - glm'))}). 포트폴리오 실제/예상 손해액은 {ae.estimate:.2f}(95% 구간 {ae.ci_low:.2f}~{ae.ci_high:.2f})입니다.
+- {ranking_note(polite=True)}
+- {selection_note(polite=True)}
+- {kept_note(polite=True)} 비교표는 [모델 카드](reports/model_card.md) 4절.
 - 예상 순보험료율 상위 10% 구간은 노출의 {pct(top10.exposure_share.sum())}인데 **실제** 손해액의 {pct(top10.actual_loss_share.sum())}를 차지합니다.
 
 ![구간별 노출·손해액 비중](reports/figures/p5_segments.png)
@@ -217,6 +260,7 @@ def readme(r: R) -> str:
 
 ## 5. 한계
 - **test가 완전히 독립적이지 않습니다**: 심도 극단값 처리(상위 0.5% 절단)는 test 성적을 함께 본 뒤 확정했습니다. train CV의 원본 금액 기준으로는 절단하지 않는 편이 낫습니다(XGBoost deviance {r.sv_cv.loc[('none', 'xgboost_gamma'), 'dev_raw_tail_scaled']:.3f} 대 {r.sv_cv.loc[('cap_p995', 'xgboost_gamma'), 'dev_raw_tail_scaled']:.3f}). 상세는 [모델 카드](reports/model_card.md) 3절.
+- {cap_check(polite=True)}
 - **현행 요율을 모릅니다**: 시뮬레이션 효과의 크기와 시나리오 순위가 이 가정에 좌우됩니다.
 - **신뢰구간의 범위**: 부트스트랩 구간은 test 표본 변동만 담고, 모델 학습과 가정의 불확실성은 포함하지 않습니다.
 - **프랑스 데이터**: 한국 계약·제도와 직접 비교할 수 없습니다.
@@ -264,6 +308,8 @@ python -m src.severity final
 python -m src.severity_report
 python -m src.run_phase4          # 순보험료, 단조 제약, SHAP/PDP, 공정성, 부트스트랩
 python -m src.simulate            # 시나리오 시뮬레이션
+python -m src.pipeline_selection  # train CV로 순보험료 조합 비교(약 10분)
+python -m src.cap_sensitivity     # 심도 처리를 바꿨을 때 제안이 유지되는지
 python -m src.proposal            # reports/proposal.md
 python -m src.docs                # README.md, reports/model_card.md
 ```

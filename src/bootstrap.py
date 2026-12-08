@@ -159,6 +159,7 @@ def main() -> None:
                    ("freq_gini", "xgb_mono_bm", "xgb"), ("freq_dev", "xgb_mono_bm_age", "xgb"), ("freq_gini", "xgb_mono_bm_age", "xgb"),
                    ("pp_dev", "xgb", "glm"), ("pp_gini", "xgb", "glm"), ("pp_gini", "glm", "tweedie"), ("pp_dev", "glm", "tweedie"),
                    ("pp_gini", "xgb_mono_bm", "xgb"), ("pp_dev", "xgb_mono_bm", "xgb"),
+                   ("pp_gini", "xgb_mono_bm", "glm"), ("pp_dev", "xgb_mono_bm", "glm"),
                    ("sev_dev_cap", "xgb", "glm"), ("sev_dev_raw_scaled", "xgb", "glm"),
                    ("sev_dev_cap", "glm", "constant"), ("sev_dev_cap", "xgb", "constant"),
                    ("sev_dev_raw_scaled", "glm", "constant"), ("sev_dev_raw_scaled", "xgb", "constant")]
