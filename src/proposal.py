@@ -7,6 +7,7 @@ from __future__ import annotations
 import pandas as pd
 
 from src import config
+from src.check_notes import require, seed_note_short
 from src.scenario import BASE, SCENARIOS
 
 T = config.TABLES_DIR
@@ -60,12 +61,6 @@ def cap_check(polite: bool) -> str:
         exc = ", ".join(f"{names[r.model]} 심도 + {caps[r.variant]}({sgn(r.R10_20_worst_profit_pct)}%)" for r in neg.itertuples())
         text += f" `R10_20`의 최악값이 음수인 경우는 {exc}{end('입니다', '이다')}."
     return text
-
-
-def require(condition: bool, message: str) -> None:
-    """The generated sentences state directions; stop instead of printing a sentence the numbers no longer support."""
-    if not condition:
-        raise ValueError(f"document wording is out of date: {message}")
 
 
 def pipeline_stats() -> dict:
@@ -262,6 +257,7 @@ def main() -> None:
 - **현행 요율 가정 의존**: 단일 요율에서는 고위험 구간이 적자라 이탈이 늘수록 손익이 좋아진다(격자 `p5_grid.png`의 최댓값 {grid_max:+.1f}%는 상위 10% 전체 이탈과 같다). 현행 요율이 위험을 반영할수록 거절 효과는 줄고, 현행이 적자인 가정에서는 계약 축소만으로도 손익이 개선된 것처럼 보인다. k는 데이터로 알 수 없다.
 - **test가 완전히 독립적이지 않음**: 심도 극단값 처리(상위 0.5% 절단)는 test 성적을 함께 본 뒤 확정했다. train CV의 원본 금액 기준으로는 절단하지 않는 편이 낫다(모델 카드 3절). 부트스트랩 구간은 test 표본 변동만 담고, 모델 학습과 가정의 불확실성은 포함하지 않는다.
 - **모델 위험**: test 전체 실제/예상 손해액 비율은 {ae['estimate']:.2f}(95% 구간 {ae['ci_low']:.2f}~{ae['ci_high']:.2f}). 구간별로는 {seg.actual_over_expected.min():.2f}~{seg.actual_over_expected.max():.2f}로, {'모든 구간에서 모델이 손해액을 다소 크게 본다' if seg.actual_over_expected.max() < 1 else '일부 구간은 모델이 손해액을 작게 본다'}. {off_note}`{rec}`의 효과는 모델 예상 기준이 실제 기준보다 {sc.loc[rec, 'exp_d_profit_pct_of_base_premium'] - sc.loc[rec, 'real_d_profit_pct_of_base_premium']:.1f}%p 크다.
+- **분할 의존**: {seed_note_short()}
 - **심도·꼬리**: 심도 신호가 약하고 고액 사고가 손해액을 좌우한다. 구간별 실제 손해액 비중의 95% 신뢰구간이 넓다(`p5_segments.png`). {cap_short}
 - **가격 탄력성·역선택**: 데이터로 추정할 수 없다. 임의 가정이며 실제 이탈 행동, 경쟁사 반응, 재계약 효과는 반영하지 않았다.
 - **공정성·규제**: 상위 10% 구간에 18~25세가 포함된 비중이 높다. 이 연령대는 포트폴리오 노출의 {pct(y.exposure_share_portfolio)}지만 조치 대상 노출의 {pct(y.exposure_share_of_affected_top10)}이고, 연령대 노출의 {pct(y.share_of_group_exposure_in_top10)}가 상위 10%에 속한다. 연령이 직접 요율·인수 기준이 되는 것은 규제와 공정성 검토가 필요하다. 한국 규제는 이 분석으로 확인하지 않았다.

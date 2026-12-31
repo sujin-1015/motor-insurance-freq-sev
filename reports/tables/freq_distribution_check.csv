@@ -1,0 +1,19 @@
+item,model,value,ci_low,ci_high
+pearson_dispersion,poisson_glm_in_sample,1.7190819973389324,,
+pearson_dispersion,mono_xgb_oof,1.7124951135178057,,
+nb_alpha_mean_over_folds,nb_glm,0.7554308897014368,,
+nb_alpha_mean_over_folds,mono_xgb,0.6554783433632209,,
+oof_loglik_per_policy,poisson_glm,-0.15757526993802295,,
+oof_loglik_per_policy,nb_glm,-0.15729567554936033,,
+oof_loglik_per_policy,mono_xgb_poisson,-0.1564535069003058,,
+oof_loglik_per_policy,mono_xgb_nb,-0.15623029549791917,,
+oof_poisson_deviance,poisson_glm,0.24032743671287615,,
+oof_gini,poisson_glm,0.2946987709978427,,
+oof_actual_over_expected,poisson_glm,0.9999728992994705,,
+oof_poisson_deviance,nb_glm,0.24033062357135865,,
+oof_gini,nb_glm,0.2949612602568543,,
+oof_actual_over_expected,nb_glm,0.9966374460927645,,
+diff_oof_poisson_deviance,nb - poisson,3.1868584824723423e-06,-3.738773707992786e-06,9.964628816418332e-06
+diff_oof_gini,nb - poisson,0.00026248925901162234,0.00018334928047915587,0.0003445981729066183
+diff_oof_loglik_glm,nb - poisson,0.0002795943886626233,0.0002075472765856897,0.000351474239556439
+diff_oof_loglik_mono_xgb,nb - poisson,0.00022321140238662013,0.00015852472693560254,0.00028857298853508567

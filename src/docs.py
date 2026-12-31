@@ -11,6 +11,7 @@ import json
 import pandas as pd
 
 from src import config
+from src.check_notes import frequency_distribution_note, seed_note, seed_table, severity_distribution_note
 from src.proposal import (background, cap_check, kept_note, pipeline_stats, ranking_note, reflection_stats,
                           reflection_table, selection_note)
 from src.scenario import BASE, SCENARIOS
@@ -171,6 +172,17 @@ def model_card(r: R) -> str:
 - {kept_note(polite=False)}
 - 주의: XGBoost의 설정값과 라운드 수는 같은 fold에서 골랐으므로 CV 비교는 XGBoost에 약간 유리하다. 구간은 계약 재표집만 반영하며 재학습 변동은 없다.
 
+### 분포 선택 점검 (train 5-fold CV)
+- {frequency_distribution_note(polite=False)}
+- {severity_distribution_note(polite=False)}
+- 비교한 수치는 `reports/tables/freq_distribution_check.csv`, `freq_count_distribution.csv`, `sev_distribution_check.csv`, `sev_distribution_quantiles.csv`에 있다(`python -m src.distribution_check`). 음이항·로그정규 비교는 GLM에서만 했다.
+
+### 분할 seed 점검
+- {seed_note(polite=False)}
+- 설정값은 seed 42의 train에서 고른 것을 그대로 썼는데, 그 train에는 다른 seed의 test 계약이 섞여 있어 XGBoost에 약간 유리하다. 무작위 분할끼리는 계약이 겹치므로 11번이 독립된 반복은 아니다. 손익 값은 가정 기반이다.
+
+{seed_table()}
+
 ## 5. 한계와 위험
 - **프랑스 데이터**: 한국의 계약·담보·제도·사고 처리와 직접 비교할 수 없다.
 - **날짜 없음**: 시계열 백테스트가 불가능하다. 무작위 분할 성능은 미래 성능을 보장하지 않는다.
@@ -184,7 +196,7 @@ def model_card(r: R) -> str:
 - 18~25세는 포트폴리오 노출의 {pct(y.exposure_share_portfolio)}지만 예상 손해액 상위 10% 구간 노출의 {pct(y.exposure_share_of_affected_top10)}를 차지한다. 연령 등 속성을 인수·요율 기준에 직접 쓰는 것은 규제·공정성 검토가 필요하다.
 
 ## 7. 재현
-`python -m src.run_phase1` → `python -m src.frequency final` → `python -m src.severity final` → `python -m src.run_phase4` → `python -m src.simulate` → `python -m src.pipeline_selection` → `python -m src.cap_sensitivity` → `python -m src.docs` (seed {config.SEED}). 단계별 안내는 README 참조.
+`python -m src.run_phase1` → `python -m src.frequency final` → `python -m src.severity final` → `python -m src.run_phase4` → `python -m src.simulate` → `python -m src.pipeline_selection` → `python -m src.cap_sensitivity` → `python -m src.distribution_check` → `python -m src.seed_check` → `python -m src.docs` (seed {config.SEED}). 단계별 안내는 README 참조.
 """
 
 
@@ -261,6 +273,9 @@ def readme(r: R) -> str:
 ## 5. 한계
 - **test가 완전히 독립적이지 않습니다**: 심도 극단값 처리(상위 0.5% 절단)는 test 성적을 함께 본 뒤 확정했습니다. train CV의 원본 금액 기준으로는 절단하지 않는 편이 낫습니다(XGBoost deviance {r.sv_cv.loc[('none', 'xgboost_gamma'), 'dev_raw_tail_scaled']:.3f} 대 {r.sv_cv.loc[('cap_p995', 'xgboost_gamma'), 'dev_raw_tail_scaled']:.3f}). 상세는 [모델 카드](reports/model_card.md) 3절.
 - {cap_check(polite=True)}
+- {seed_note(polite=True)} 표는 [모델 카드](reports/model_card.md) 4절.
+- {frequency_distribution_note(polite=True)}
+- {severity_distribution_note(polite=True)}
 - **현행 요율을 모릅니다**: 시뮬레이션 효과의 크기와 시나리오 순위가 이 가정에 좌우됩니다.
 - **신뢰구간의 범위**: 부트스트랩 구간은 test 표본 변동만 담고, 모델 학습과 가정의 불확실성은 포함하지 않습니다.
 - **프랑스 데이터**: 한국 계약·제도와 직접 비교할 수 없습니다.
@@ -310,6 +325,8 @@ python -m src.run_phase4          # 순보험료, 단조 제약, SHAP/PDP, 공�
 python -m src.simulate            # 시나리오 시뮬레이션
 python -m src.pipeline_selection  # train CV로 순보험료 조합 비교(약 10분)
 python -m src.cap_sensitivity     # 심도 처리를 바꿨을 때 제안이 유지되는지
+python -m src.distribution_check  # 빈도·심도 분포를 다른 분포와 비교
+python -m src.seed_check          # 다른 분할 seed에서도 결론이 같은지
 python -m src.proposal            # reports/proposal.md
 python -m src.docs                # README.md, reports/model_card.md
 ```
