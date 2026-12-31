@@ -88,7 +88,8 @@ def seed_note(polite: bool) -> str:
             f"순보험료 Gini는 분할에 따라 크게 달라{end('집니다', '진다')}(채택 모델 {s.pp_gini_mono_x_xgb.min():.3f}~{s.pp_gini_mono_x_xgb.max():.3f}; "
             f"seed 42는 {rank}). 채택 모델이 GLM×GLM보다 높은 경우는 {x['pp_up']}번(평균 차이 {x['pp_mean']:+.3f})으로 "
             f"{_verdict(x['pp_up'], n, polite)}. XGBoost 심도가 상수 심도보다 높은 경우는 {x['sev_up']}번(평균 {x['sev_mean']:+.3f})으로 "
-            f"{_verdict(x['sev_up'], n, polite)}. `C2`의 최악값은 {x['c2_neg']}번 음수였고, 시나리오 선정 규칙이 고른 안은 {picked}였{end('습니다', '다')}.")
+            f"{_verdict(x['sev_up'], n, polite)}. `C2`의 최악값은 {x['c2_neg']}번 음수였고, 시나리오 선정 규칙이 고른 안은 {picked}였{end('습니다', '다')}. 다만 `C2`를 권하는 조건인 단일 요율(k=0)에서는 `C2`의 손익 변화(예상 기준)가 "
+            f"{n}번 모두 {s.C2_exp_profit_pct.min():+.1f}~{s.C2_exp_profit_pct.max():+.1f}%였{end('습니다', '다')}.")
 
 
 def seed_note_short() -> str:
@@ -96,7 +97,7 @@ def seed_note_short() -> str:
     s, n = x["table"], x["n"]
     seed_note(polite=False)      # run its guards
     return (f"분할 seed {n}개로 다시 학습해도 `R10_20`의 손익 최악값은 모두 양수였다({s.R10_20_worst_profit_pct.min():+.1f}~"
-            f"{s.R10_20_worst_profit_pct.max():+.1f}%). `C2`는 {x['c2_neg']}번에서 최악값이 음수였고 규칙이 고르는 안도 바뀌었다. "
+            f"{s.R10_20_worst_profit_pct.max():+.1f}%). `C2`는 단일 요율(k=0)에서는 {s.C2_exp_profit_pct.min():+.1f}~{s.C2_exp_profit_pct.max():+.1f}%지만 {x['c2_neg']}번에서 최악값이 음수였고 규칙이 고르는 안도 바뀌었다. "
             f"순보험료 Gini는 분할에 따라 {s.pp_gini_mono_x_xgb.min():.2f}~{s.pp_gini_mono_x_xgb.max():.2f}로 달라, 이 문서의 test(seed 42) 값 하나를 크게 믿으면 안 된다.")
 
 
